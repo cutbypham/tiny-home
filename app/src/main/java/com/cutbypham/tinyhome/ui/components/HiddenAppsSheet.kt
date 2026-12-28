@@ -27,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +67,7 @@ fun HiddenAppsSheet(
     onOpenUpdate: (String) -> Unit,
     onSelectStyle: (AppStyle) -> Unit,
     onGetCachedShortcuts: (AppEntry) -> List<ShortcutItem>?,
+    onLoadShortcuts: suspend (AppEntry) -> List<ShortcutItem>,
     onSetSwipeAction: (SwipeDirection, SwipeAction?) -> Unit,
     onRestore: (AppEntry) -> Unit,
     onDismiss: () -> Unit,
@@ -74,6 +77,9 @@ fun HiddenAppsSheet(
     var showHiddenList by remember { mutableStateOf(false) }
     var pickingDirection by remember { mutableStateOf<SwipeDirection?>(null) }
     var pickingAppForShortcuts by remember { mutableStateOf<AppEntry?>(null) }
+    var pickedAppShortcuts by remember { mutableStateOf<List<ShortcutItem>>(emptyList()) }
+    var loadingShortcuts by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
 
     Box(
         modifier = Modifier
@@ -224,6 +230,8 @@ fun HiddenAppsSheet(
                                     interactionSource = remember { MutableInteractionSource() },
                                     onClick = {
                                         pickingAppForShortcuts = null
+                                        pickedAppShortcuts = emptyList()
+                                        loadingShortcuts = false
                                         pickingDirection = if (active) null else dir
                                     }
                                 )
@@ -249,7 +257,7 @@ fun HiddenAppsSheet(
                 pickingDirection?.let { dir ->
                     val selectedApp = pickingAppForShortcuts
                     val appShortcuts = if (selectedApp != null) {
-                        onGetCachedShortcuts(selectedApp).orEmpty()
+                        pickedAppShortcuts.ifEmpty { onGetCachedShortcuts(selectedApp).orEmpty() }
                     } else {
                         emptyList()
                     }
@@ -263,7 +271,7 @@ fun HiddenAppsSheet(
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (selectedApp != null && appShortcuts.isNotEmpty()) {
+                        if (selectedApp != null && loadingShortcuts) {
                             item(key = "back") {
                                 Box(
                                     modifier = Modifier
@@ -272,7 +280,47 @@ fun HiddenAppsSheet(
                                         .clickable(
                                             indication = null,
                                             interactionSource = remember { MutableInteractionSource() },
-                                            onClick = { pickingAppForShortcuts = null }
+                                            onClick = {
+                                                pickingAppForShortcuts = null
+                                                pickedAppShortcuts = emptyList()
+                                                loadingShortcuts = false
+                                            }
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "← Back to apps",
+                                        fontSize = 12.sp,
+                                        color = SubtleWhite,
+                                    )
+                                }
+                            }
+                            item(key = "loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "Loading shortcuts...",
+                                        fontSize = 12.sp,
+                                        color = DimWhite,
+                                    )
+                                }
+                            }
+                        } else if (selectedApp != null && appShortcuts.isNotEmpty()) {
+                            item(key = "back") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(
+                                            indication = null,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            onClick = {
+                                                pickingAppForShortcuts = null
+                                                pickedAppShortcuts = emptyList()
+                                            }
                                         )
                                         .padding(horizontal = 10.dp, vertical = 7.dp)
                                 ) {
@@ -391,7 +439,8 @@ fun HiddenAppsSheet(
                                 }
                             }
                             items(allApps, key = { "${it.userHandle.hashCode()}:${it.packageName}" }) { app ->
-                                val hasShortcuts = !onGetCachedShortcuts(app).isNullOrEmpty()
+                                val cachedShortcuts = onGetCachedShortcuts(app)
+                                val mightHaveShortcuts = cachedShortcuts == null || cachedShortcuts.isNotEmpty()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -400,17 +449,43 @@ fun HiddenAppsSheet(
                                             indication = null,
                                             interactionSource = remember { MutableInteractionSource() },
                                             onClick = {
-                                                if (hasShortcuts) {
-                                                    pickingAppForShortcuts = app
-                                                } else {
-                                                    onSetSwipeAction(
-                                                        dir,
-                                                        SwipeAction(
-                                                            packageName = app.packageName,
-                                                            label = app.label,
+                                                if (cachedShortcuts != null) {
+                                                    if (cachedShortcuts.isNotEmpty()) {
+                                                        pickedAppShortcuts = cachedShortcuts
+                                                        pickingAppForShortcuts = app
+                                                    } else {
+                                                        onSetSwipeAction(
+                                                            dir,
+                                                            SwipeAction(
+                                                                packageName = app.packageName,
+                                                                label = app.label,
+                                                            )
                                                         )
-                                                    )
-                                                    pickingDirection = null
+                                                        pickingDirection = null
+                                                    }
+                                                } else {
+                                                    pickingAppForShortcuts = app
+                                                    pickedAppShortcuts = emptyList()
+                                                    loadingShortcuts = true
+                                                    coroutineScope.launch {
+                                                        val loaded = onLoadShortcuts(app)
+                                                        if (pickingAppForShortcuts == app && pickingDirection == dir) {
+                                                            loadingShortcuts = false
+                                                            if (loaded.isNotEmpty()) {
+                                                                pickedAppShortcuts = loaded
+                                                            } else {
+                                                                onSetSwipeAction(
+                                                                    dir,
+                                                                    SwipeAction(
+                                                                        packageName = app.packageName,
+                                                                        label = app.label,
+                                                                    )
+                                                                )
+                                                                pickingAppForShortcuts = null
+                                                                pickingDirection = null
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         )
@@ -440,7 +515,7 @@ fun HiddenAppsSheet(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (hasShortcuts) {
+                                    if (mightHaveShortcuts) {
                                         Text(
                                             text = "›",
                                             fontSize = 14.sp,

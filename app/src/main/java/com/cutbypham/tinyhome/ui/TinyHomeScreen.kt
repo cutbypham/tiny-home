@@ -276,6 +276,7 @@ fun TinyHomeScreen(
                 onOpenUpdate = onOpenUpdate,
                 onSelectStyle = onChangeStyle,
                 onGetCachedShortcuts = onGetCachedShortcuts,
+                onLoadShortcuts = onLoadShortcuts,
                 onSetSwipeAction = onSetSwipeAction,
                 onRestore = onUnhide,
                 onDismiss = { showSheet = false },
