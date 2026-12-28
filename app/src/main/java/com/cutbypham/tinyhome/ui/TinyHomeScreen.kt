@@ -173,6 +173,7 @@ fun TinyHomeScreen(
                                 change.consume()
                                 if (dragY < 0f) {
                                     // Swipe UP -> open Settings / Hidden Apps immediately
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     lastHidden = null
                                     showSheet = true
                                 } else {
@@ -184,6 +185,7 @@ fun TinyHomeScreen(
                                 change.consume()
                                 val action = if (dragX < 0f) currentSwipeLeft else currentSwipeRight
                                 if (action != null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     lastHidden = null
                                     onSwipeAction(action)
                                 }
