@@ -1,4 +1,4 @@
-package com.cutbypham.gon.ui.components
+package com.cutbypham.tinyhome.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,17 +37,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cutbypham.gon.data.AppEntry
-import com.cutbypham.gon.data.AppStyle
-import com.cutbypham.gon.data.ShortcutItem
-import com.cutbypham.gon.data.SwipeAction
-import com.cutbypham.gon.data.SwipeDirection
-import com.cutbypham.gon.data.UpdateState
-import com.cutbypham.gon.ui.theme.DimWhite
-import com.cutbypham.gon.ui.theme.FullWhite
-import com.cutbypham.gon.ui.theme.OledBlack
-import com.cutbypham.gon.ui.theme.SubtleWhite
-import com.cutbypham.gon.ui.theme.SurfaceElevated
+import com.cutbypham.tinyhome.data.AppEntry
+import com.cutbypham.tinyhome.data.AppStyle
+import com.cutbypham.tinyhome.data.ShortcutItem
+import com.cutbypham.tinyhome.data.SwipeAction
+import com.cutbypham.tinyhome.data.SwipeDirection
+import com.cutbypham.tinyhome.data.UpdateState
+import com.cutbypham.tinyhome.ui.theme.DimWhite
+import com.cutbypham.tinyhome.ui.theme.FullWhite
+import com.cutbypham.tinyhome.ui.theme.OledBlack
+import com.cutbypham.tinyhome.ui.theme.SubtleWhite
+import com.cutbypham.tinyhome.ui.theme.SurfaceElevated
 
 /**
  * Instant, zero-animation bottom panel for display style and hidden apps.
@@ -580,7 +580,7 @@ fun HiddenAppsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Gon v$currentVersion",
+                    text = "tiny-home v$currentVersion",
                     fontSize = 12.sp,
                     color = DimWhite,
                 )

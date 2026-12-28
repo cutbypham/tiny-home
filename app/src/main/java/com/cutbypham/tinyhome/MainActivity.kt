@@ -1,4 +1,4 @@
-package com.cutbypham.gon
+package com.cutbypham.tinyhome
 
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -16,16 +16,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
-import com.cutbypham.gon.data.AppEntry
-import com.cutbypham.gon.data.AppRepository
-import com.cutbypham.gon.data.AppStyle
-import com.cutbypham.gon.data.LauncherPreferences
-import com.cutbypham.gon.data.SwipeAction
-import com.cutbypham.gon.data.SwipeDirection
-import com.cutbypham.gon.data.UpdateChecker
-import com.cutbypham.gon.data.UpdateState
-import com.cutbypham.gon.ui.GonHomeScreen
-import com.cutbypham.gon.ui.theme.GonTheme
+import com.cutbypham.tinyhome.data.AppEntry
+import com.cutbypham.tinyhome.data.AppRepository
+import com.cutbypham.tinyhome.data.AppStyle
+import com.cutbypham.tinyhome.data.LauncherPreferences
+import com.cutbypham.tinyhome.data.SwipeAction
+import com.cutbypham.tinyhome.data.SwipeDirection
+import com.cutbypham.tinyhome.data.UpdateChecker
+import com.cutbypham.tinyhome.data.UpdateState
+import com.cutbypham.tinyhome.ui.TinyHomeScreen
+import com.cutbypham.tinyhome.ui.theme.TinyHomeTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -102,8 +102,8 @@ class MainActivity : ComponentActivity() {
             // Home launchers should stay on home when pressing Back.
             BackHandler(enabled = true) { }
 
-            GonTheme {
-                GonHomeScreen(
+            TinyHomeTheme {
+                TinyHomeScreen(
                     apps = apps,
                     appStyle = appStyle,
                     swipeLeft = swipeLeft,

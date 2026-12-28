@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "gon-launcher"
+rootProject.name = "tiny-home"
 include(":app")

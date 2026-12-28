@@ -1,4 +1,4 @@
-package com.cutbypham.gon.data
+package com.cutbypham.tinyhome.data
 
 import android.app.ActivityOptions
 import android.content.ComponentName

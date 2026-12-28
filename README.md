@@ -1,13 +1,13 @@
-# <img src="docs/icon.svg" width="32" align="center" alt="Gon icon" /> Gon: Minimalist Launcher
+# <img src="docs/icon.svg" width="32" align="center" alt="tiny-home icon" /> tiny-home
 
 A clean, fast, distraction-free Android home screen launcher built with **Kotlin** and **Jetpack Compose**.
 
 > *Gọn* (Vietnamese) — neat, tidy, clutter-free.
 
 <p align="center">
-  <img src="docs/screenshot.png" width="240" alt="Gon: Minimalist Launcher home screen" />
-  <img src="docs/screenshot-3.jpg" width="240" alt="Gon: Long-press quick actions menu" />
-  <img src="docs/screenshot-4.jpg" width="240" alt="Gon: Swipe Left & Right custom shortcuts" />
+  <img src="docs/screenshot.png" width="240" alt="tiny-home home screen" />
+  <img src="docs/screenshot-3.jpg" width="240" alt="tiny-home long-press quick actions menu" />
+  <img src="docs/screenshot-4.jpg" width="240" alt="tiny-home swipe left and right custom shortcuts" />
 </p>
 
 ## Features
@@ -27,7 +27,7 @@ A clean, fast, distraction-free Android home screen launcher built with **Kotlin
 
 ## Download & Install
 
-Download the latest signed APK from [**GitHub Releases**](https://github.com/cutbypham/gon-launcher/releases/latest) (~**0.83 MB**) and open it on your Android 8.0+ device.
+Download the latest signed APK from [**GitHub Releases**](https://github.com/cutbypham/tiny-home/releases/latest) (~**0.83 MB**) and open it on your Android 8.0+ device.
 
 ### Build from source (Local CLI)
 Requires JDK 17 + Android SDK (`platforms;android-35`, `build-tools;35.0.0`):

@@ -1,7 +1,7 @@
-package com.cutbypham.gon.ui.components
+package com.cutbypham.tinyhome.ui.components
 
 import android.content.pm.ShortcutInfo
-import com.cutbypham.gon.data.ShortcutItem
+import com.cutbypham.tinyhome.data.ShortcutItem
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,11 +33,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cutbypham.gon.data.AppEntry
-import com.cutbypham.gon.ui.theme.DimWhite
-import com.cutbypham.gon.ui.theme.FullWhite
-import com.cutbypham.gon.ui.theme.SubtleWhite
-import com.cutbypham.gon.ui.theme.SurfaceElevated
+import com.cutbypham.tinyhome.data.AppEntry
+import com.cutbypham.tinyhome.ui.theme.DimWhite
+import com.cutbypham.tinyhome.ui.theme.FullWhite
+import com.cutbypham.tinyhome.ui.theme.SubtleWhite
+import com.cutbypham.tinyhome.ui.theme.SurfaceElevated
 
 /**
  * Instant, zero-animation app context menu shown on long-press:

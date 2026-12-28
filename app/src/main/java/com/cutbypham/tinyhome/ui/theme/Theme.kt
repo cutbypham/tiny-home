@@ -1,4 +1,4 @@
-package com.cutbypham.gon.ui.theme
+package com.cutbypham.tinyhome.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -11,7 +11,7 @@ val SubtleWhite = Color(0x66FFFFFF)
 val DimWhite = Color(0x99FFFFFF)
 val FullWhite = Color(0xFFFFFFFF)
 
-private val GonDarkColors = darkColorScheme(
+private val TinyHomeDarkColors = darkColorScheme(
     primary = FullWhite,
     onPrimary = OledBlack,
     background = OledBlack,
@@ -21,9 +21,9 @@ private val GonDarkColors = darkColorScheme(
 )
 
 @Composable
-fun GonTheme(content: @Composable () -> Unit) {
+fun TinyHomeTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = GonDarkColors,
+        colorScheme = TinyHomeDarkColors,
         content = content
     )
 }

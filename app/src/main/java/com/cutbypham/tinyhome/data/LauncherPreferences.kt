@@ -1,4 +1,4 @@
-package com.cutbypham.gon.data
+package com.cutbypham.tinyhome.data
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -31,7 +31,7 @@ enum class SwipeDirection(val keyPrefix: String, val title: String) {
  */
 class LauncherPreferences(context: Context) {
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("gon_prefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences("tinyhome_prefs", Context.MODE_PRIVATE)
 
     fun getHiddenPackages(): Set<String> =
         prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()

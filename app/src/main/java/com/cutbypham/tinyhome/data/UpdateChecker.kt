@@ -1,4 +1,4 @@
-package com.cutbypham.gon.data
+package com.cutbypham.tinyhome.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,7 +20,7 @@ sealed class UpdateState {
  */
 object UpdateChecker {
     private const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/cutbypham/gon-launcher/releases/latest"
+        "https://api.github.com/repos/cutbypham/tiny-home/releases/latest"
 
     suspend fun check(currentVersion: String): UpdateState = withContext(Dispatchers.IO) {
         var conn: HttpURLConnection? = null

@@ -1,4 +1,4 @@
-package com.cutbypham.gon.ui
+package com.cutbypham.tinyhome.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -55,24 +55,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
-import com.cutbypham.gon.data.AppEntry
-import com.cutbypham.gon.data.AppStyle
-import com.cutbypham.gon.data.ShortcutItem
-import com.cutbypham.gon.data.SwipeAction
-import com.cutbypham.gon.data.SwipeDirection
-import com.cutbypham.gon.data.UpdateState
-import com.cutbypham.gon.ui.components.AppMenuSheet
-import com.cutbypham.gon.ui.components.HiddenAppsSheet
-import com.cutbypham.gon.ui.theme.DimWhite
-import com.cutbypham.gon.ui.theme.FullWhite
-import com.cutbypham.gon.ui.theme.OledBlack
-import com.cutbypham.gon.ui.theme.SurfaceElevated
+import com.cutbypham.tinyhome.data.AppEntry
+import com.cutbypham.tinyhome.data.AppStyle
+import com.cutbypham.tinyhome.data.ShortcutItem
+import com.cutbypham.tinyhome.data.SwipeAction
+import com.cutbypham.tinyhome.data.SwipeDirection
+import com.cutbypham.tinyhome.data.UpdateState
+import com.cutbypham.tinyhome.ui.components.AppMenuSheet
+import com.cutbypham.tinyhome.ui.components.HiddenAppsSheet
+import com.cutbypham.tinyhome.ui.theme.DimWhite
+import com.cutbypham.tinyhome.ui.theme.FullWhite
+import com.cutbypham.tinyhome.ui.theme.OledBlack
+import com.cutbypham.tinyhome.ui.theme.SurfaceElevated
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GonHomeScreen(
+fun TinyHomeScreen(
     apps: List<AppEntry>,
     appStyle: AppStyle,
     swipeLeft: SwipeAction?,
