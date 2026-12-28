@@ -224,6 +224,7 @@ fun TinyHomeScreen(
                     maxWidth = maxWidth,
                     maxHeight = maxHeight,
                     onLaunch = {
+                        buzz(context, 45L)
                         lastHidden = null
                         onLaunch(it)
                     },
