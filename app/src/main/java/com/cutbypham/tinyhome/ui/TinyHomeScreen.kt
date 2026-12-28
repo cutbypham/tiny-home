@@ -181,6 +181,7 @@ fun TinyHomeScreen(
                                     showSheet = true
                                 } else {
                                     // Swipe DOWN -> expand Android notification shade
+                                    buzz(context, 45L)
                                     expandNotificationShade(context)
                                 }
                             } else if (absX > swipeThresholdPx && absX > absY) {
