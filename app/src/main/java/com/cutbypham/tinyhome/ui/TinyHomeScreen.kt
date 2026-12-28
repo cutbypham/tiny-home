@@ -3,6 +3,9 @@ package com.cutbypham.tinyhome.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ShortcutInfo
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -173,7 +176,7 @@ fun TinyHomeScreen(
                                 change.consume()
                                 if (dragY < 0f) {
                                     // Swipe UP -> open Settings / Hidden Apps immediately
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    buzz(context, 45L)
                                     lastHidden = null
                                     showSheet = true
                                 } else {
@@ -185,7 +188,7 @@ fun TinyHomeScreen(
                                 change.consume()
                                 val action = if (dragX < 0f) currentSwipeLeft else currentSwipeRight
                                 if (action != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    buzz(context, 45L)
                                     lastHidden = null
                                     onSwipeAction(action)
                                 }
@@ -555,6 +558,21 @@ private fun AppCell(
                 }
             }
         }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun buzz(context: Context, durationMs: Long = 45L) {
+    try {
+        val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            vibrator.vibrate(
+                VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE)
+            )
+        } else {
+            vibrator.vibrate(durationMs)
+        }
+    } catch (_: Exception) {
     }
 }
 
