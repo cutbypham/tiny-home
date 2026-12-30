@@ -1,6 +1,6 @@
 # <img src="docs/icon.svg" width="32" align="center" alt="tiny-home icon" /> tiny-home
 
-A **15.37 KB** (`15,742 B`) pure-Java Android home screen launcher with **zero dependencies**, **zero Kotlin**, and **zero internet permission**.
+A **15.19 KB** (`15,552 B`) pure-Java Android home screen launcher with **zero dependencies**, **zero Kotlin**, and **zero internet permission**.
 
 <p align="center">
   <img src="docs/screenshot.png" width="240" alt="tiny-home home screen" />
@@ -10,13 +10,13 @@ A **15.37 KB** (`15,742 B`) pure-Java Android home screen launcher with **zero d
 
 ## Why tiny-home?
 
-Most "minimal" launchers are still megabytes of Jetpack Compose or AndroidX bloat, and the ultra-tiny ones drop app icons completely. **tiny-home** keeps full app icons, labels, swipe shortcuts, and long-press app shortcuts in **`15,742 bytes`** (**~290 ms** cold start on a MediaTek Helio G96).
+Most "minimal" launchers are still megabytes of Jetpack Compose or AndroidX bloat, and the ultra-tiny ones drop app icons completely. **tiny-home** keeps full app icons, labels, swipe shortcuts, and long-press app shortcuts in **`15,552 bytes`** (~290 to 430 ms cold start on a MediaTek Helio G96).
 
 ### APK Size Comparison
 
 | Launcher | APK Size | Style / Notes |
 |---|---:|---|
-| **tiny-home v0.5.10** | **15.37 KB** (`15,742 B`) | Full app icons + labels + thumb-arc + shortcuts |
+| **tiny-home v0.5.11** | **15.19 KB** (`15,552 B`) | Full app icons + labels + thumb-arc + shortcuts |
 | [KBLauncher-15kB](https://github.com/nikanm32/KBLauncher-15kB) | ~15.4 to 17 KB | Text-only (no icons, no app shortcuts) |
 | Ultra Launcher | ~22 KB | Text-only + gestures |
 | LiteLauncher | ~41 KB | Text-only offline |
@@ -24,22 +24,23 @@ Most "minimal" launchers are still megabytes of Jetpack Compose or AndroidX bloa
 | Olauncher | 1.3 to 3.0 MB | Minimalist text launcher |
 | KISS Launcher | 2.0 to 2.9 MB | Search-first launcher |
 
-## Inside the 15,742-Byte APK
+## Inside the 15,552-Byte APK
 
 Only **2 files** live inside the entire signed APK:
 
 | Component | Compressed | Raw |
 |---|---:|---:|
-| `classes.dex` | `13,934 B` | `28,420 B` |
-| `AndroidManifest.xml` | `968 B` | `3,236 B` |
-| ECDSA P-256 v2 signature + ZIP overhead | `840 B` | `840 B` |
-| **Total** | **`15,742 B` (`15.37 KB`)** | **`32,496 B`** |
+| `classes.dex` | `13,948 B` | `28,548 B` |
+| `AndroidManifest.xml` | `763 B` | `2,280 B` |
+| ECDSA P-256 v2 signature + ZIP overhead | `841 B` | `841 B` |
+| **Total** | **`15,552 B` (`15.19 KB`)** | **`31,669 B`** |
 
-How it got this small (from `26,228 B` down to `15,742 B`, `-40.0%` with zero features cut):
+How it got this small (from `26,228 B` down to `15,552 B`, `-40.7%` with zero features cut):
 - Single-file pure Java (`MainActivity.java`), zero Kotlin, zero external libraries, zero `resources.arsc`
-- 0 lambdas, 7 total classes in `classes.dex` (dropped `java.util.concurrent.*` and 3 inner data classes)
-- Direct `aapt2` + Gradle R8 + `7z -mx=9` + `ECT -9 -zip` DEFLATE optimization
-- Custom zero-padding pure-Java APK Signature Scheme v2 signer ([`TinyV2Sign.java`](TinyV2Sign.java)) with ECDSA P-256 (`sigBlock = 606 B`)
+- 0 lambdas, 5 total classes in `classes.dex` (`-Dcom.android.tools.r8.disableApiModeling=1`)
+- Direct `aapt2 --no-compile-sdk-metadata --no-xml-namespaces` + [`TinyAxmlOpt.java`](TinyAxmlOpt.java) (UTF-8 AXML string pool + zeroed line numbers)
+- Gradle R8 + `7z -mx=9` + `ECT -9 -zip` DEFLATE optimization
+- Custom zero-padding pure-Java APK Signature Scheme v2 signer ([`TinyV2Sign.java`](TinyV2Sign.java)) with ECDSA P-256 (`sigBlock = 607 B`)
 
 ## Features
 
@@ -58,15 +59,15 @@ How it got this small (from `26,228 B` down to `15,742 B`, `-40.0%` with zero fe
 
 ## Download & Install
 
-Download the latest signed APK from [**GitHub Releases**](https://github.com/cutbypham/tiny-home/releases/latest) (**15.37 KB**) and open it on your Android 8.0+ device.
+Download the latest signed APK from [**GitHub Releases**](https://github.com/cutbypham/tiny-home/releases/latest) (**15.19 KB**) and open it on your Android 8.0+ device.
 
 ## Build from Source
 
 Requires JDK 17 + Android SDK (`platforms;android-35`, `build-tools;35.0.0`).
 
-### Ultra-small release build (`15.37 KB`, Windows / PowerShell)
+### Ultra-small release build (`15.19 KB`, Windows / PowerShell)
 ```powershell
-gradle :app:minifyReleaseWithR8 --no-daemon
+gradle :app:minifyReleaseWithR8 --no-daemon '-Dcom.android.tools.r8.disableApiModeling=1'
 .\build-tiny.ps1 -Install
 ```
 Uses `7z` (optional `ECT` in `build-tiny/ect/ect.exe` for the final `-334 B` DEFLATE pass) and signs with [`TinyV2Sign.java`](TinyV2Sign.java).

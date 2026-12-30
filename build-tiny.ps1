@@ -17,8 +17,8 @@ $SevenZip   = "C:\Program Files\7-Zip\7z.exe"
 $Keystore   = "$Root\tinyhome-ec.keystore"
 $KeyAlias   = "k"
 
-$VersionCode = 32
-$VersionName = "0.5.10"
+$VersionCode = 33
+$VersionName = "0.5.11"
 $MinSdk      = 26
 $TargetSdk   = 35
 $Pkg         = "com.cutbypham.tinyhome"
@@ -93,9 +93,13 @@ if (Test-Path $gradleDex) {
     if ($LASTEXITCODE -ne 0) { throw "R8 failed" }
 }
 
-Write-Host "[5/6] Repack with 7z (-mx=9 -mpass=15 -mfb=258)..." -ForegroundColor Cyan
+Write-Host "[5/6] TinyAxmlOpt + Repack with 7z + ECT..." -ForegroundColor Cyan
 # Extract optimized apk contents into stage/
 & $SevenZip x -y "$OutDir\unsigned-opt.apk" "-o$OutDir\stage" | Out-Null
+& javac -encoding UTF-8 -d "$OutDir" "$Root\TinyAxmlOpt.java"
+if ($LASTEXITCODE -ne 0) { throw "javac TinyAxmlOpt failed" }
+& java -cp "$OutDir" TinyAxmlOpt "$OutDir\stage\AndroidManifest.xml" "$OutDir\stage\AndroidManifest.xml"
+if ($LASTEXITCODE -ne 0) { throw "TinyAxmlOpt failed" }
 Copy-Item "$OutDir\dex\classes.dex" "$OutDir\stage\classes.dex" -Force
 # Remove resources.arsc & any leftover META-INF (zero-resource APK!)
 if (Test-Path "$OutDir\stage\META-INF") { Remove-Item -Recurse -Force "$OutDir\stage\META-INF" }

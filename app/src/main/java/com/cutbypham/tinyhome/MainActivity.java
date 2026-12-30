@@ -561,16 +561,15 @@ public final class MainActivity extends Activity implements View.OnClickListener
         if (overlay != null) root.removeView(overlay);
         FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
         LinearLayout hdr = new LinearLayout(this); hdr.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2); hlp.bottomMargin = px(16); hdr.setLayoutParams(hlp);
-        if (app[3] != null) { ImageView iv = iconView((Bitmap) app[3], px(40), 10f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(12); hdr.addView(iv); }
-        TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        hdr.setLayoutParams(llp(-1, -2, 0f, 0, 0, 16));
+        addIc(hdr, (Bitmap) app[3], 40, 10, 12);
+        TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
         hdr.addView(title); hdr.addView(text(app[4] + " opens", 12f, C_SUBTLE, false)); body.addView(hdr);
 
         if (!sc.isEmpty()) {
             for (Object[] s : sc) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 15f, 16, 15, 8, 0x0DFFFFFF, true, 10); r.setTag(s); body.addView(r); }
             View div = new View(this); div.setBackgroundColor(0x14FFFFFF);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, Math.max(1, px(1))); dlp.topMargin = px(4); dlp.bottomMargin = px(10);
-            div.setLayoutParams(dlp); body.addView(div);
+            div.setLayoutParams(llp(-1, Math.max(1, px(1)), 0f, 0, 4, 10)); body.addView(div);
         }
         body.addView(row("App info", C_DIM, null, 15f, 16, 15, 8, 0x0DFFFFFF, true, 11));
         body.addView(row("Hide app", C_WHITE, null, 15f, 16, 15, 8, 0x0DFFFFFF, true, 12));
@@ -585,35 +584,33 @@ public final class MainActivity extends Activity implements View.OnClickListener
         FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
 
         LinearLayout hdr = new LinearLayout(this); hdr.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2); hlp.bottomMargin = px(16); hdr.setLayoutParams(hlp);
-        TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f)); hdr.addView(t);
+        hdr.setLayoutParams(llp(-1, -2, 0f, 0, 0, 16));
+        TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); hdr.addView(t);
         TextView done = text("Done", 14f, C_WHITE, true); done.setBackground(bg(0x1AFFFFFF, 10f * dp, 0));
         done.setPadding(px(14), px(8), px(14), px(8)); done.setId(2); done.setOnClickListener(this); hdr.addView(done); body.addView(hdr);
 
         body.addView(secLabel("Display Style"));
         LinearLayout styles = new LinearLayout(this);
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2); slp.bottomMargin = px(18); styles.setLayoutParams(slp);
+        styles.setLayoutParams(llp(-1, -2, 0f, 0, 0, 18));
         String[] sNames = {"Icons + Text", "Icons", "Text"};
         for (int i = 0; i < 3; i++) {
             boolean sel = appStyle == i;
             TextView pill = text(sNames[i], 13f, sel ? C_BLACK : C_WHITE, true); pill.setGravity(Gravity.CENTER);
             pill.setBackground(bg(sel ? C_WHITE : 0x14FFFFFF, 12f * dp, sel ? C_WHITE : 0x1FFFFFFF));
             pill.setPadding(0, px(13), 0, px(13));
-            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) plp.leftMargin = px(8);
-            pill.setLayoutParams(plp); pill.setId(3); pill.setTag(i); pill.setOnClickListener(this); styles.addView(pill);
+            pill.setLayoutParams(llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0)); pill.setId(3); pill.setTag(i); pill.setOnClickListener(this); styles.addView(pill);
         }
         body.addView(styles);
 
         body.addView(secLabel("Swipe Shortcuts"));
         LinearLayout sw = new LinearLayout(this);
-        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(-1, -2); swlp.bottomMargin = px(10); sw.setLayoutParams(swlp);
+        sw.setLayoutParams(llp(-1, -2, 0f, 0, 0, 10));
         for (int i = 0; i < 2; i++) {
             String[] cur = i == 0 ? swipeLeft : swipeRight; boolean act = pickingDir == i;
             LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
             box.setBackground(bg(act ? 0x26FFFFFF : 0x0DFFFFFF, 12f * dp, act ? C_WHITE : 0x14FFFFFF));
             box.setPadding(px(12), px(11), px(12), px(11));
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1f); if (i > 0) blp.leftMargin = px(8);
-            box.setLayoutParams(blp);
+            box.setLayoutParams(llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0));
             box.addView(text(i == 0 ? "Swipe Left" : "Swipe Right", 11f, C_SUBTLE, false));
             box.addView(text(cur != null ? cur[1] : "None", 13f, C_WHITE, true));
             box.setId(4); box.setTag(i); box.setOnClickListener(this); sw.addView(box);
@@ -625,9 +622,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
         for (Object[] e : apps) if ((Boolean) e[5]) hidden.add(e);
         LinearLayout hRow = new LinearLayout(this); hRow.setGravity(Gravity.CENTER_VERTICAL);
         hRow.setBackground(bg(0x0DFFFFFF, 12f * dp, 0)); hRow.setPadding(px(14), px(13), px(14), px(13));
-        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(-1, -2); hrlp.topMargin = px(10); hrlp.bottomMargin = px(10);
-        hRow.setLayoutParams(hrlp);
-        TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+        hRow.setLayoutParams(llp(-1, -2, 0f, 0, 10, 10));
+        TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
         hRow.addView(hLbl); hRow.addView(text(showHidden ? "▲" : "▼", 12f, C_DIM, false));
         hRow.setId(5); hRow.setOnClickListener(this); body.addView(hRow);
 
@@ -639,9 +635,9 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 for (Object[] e : hidden) {
                     LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
                     r.setBackground(bg(0x0DFFFFFF, 12f * dp, 0)); r.setPadding(px(14), px(12), px(14), px(12));
-                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2); rlp.bottomMargin = px(8); r.setLayoutParams(rlp);
-                    if (e[3] != null) { ImageView iv = iconView((Bitmap) e[3], px(30), 8f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(12); r.addView(iv); }
-                    TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f)); r.addView(l);
+                    r.setLayoutParams(llp(-1, -2, 0f, 0, 0, 8));
+                    addIc(r, (Bitmap) e[3], 30, 8, 12);
+                    TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); r.addView(l);
                     TextView sh = text("Show", 13f, C_GREEN, true); sh.setBackground(bg(0x1A4ADE80, 8f * dp, 0));
                     sh.setPadding(px(12), px(6), px(12), px(6)); sh.setId(6); sh.setTag(e[0]); sh.setOnClickListener(this);
                     r.addView(sh); list.addView(r);
@@ -652,7 +648,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
         TextView ver = text("tiny-home v" + currentVersion + "  ·  Releases ↗", 12f, C_SUBTLE, false);
         ver.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2); vlp.topMargin = px(12); ver.setLayoutParams(vlp);
+        ver.setLayoutParams(llp(-1, -2, 0f, 0, 12, 0));
         ver.setId(7); ver.setOnClickListener(this); body.addView(ver);
 
         root.addView(scrim); overlay = scrim;
@@ -773,18 +769,33 @@ public final class MainActivity extends Activity implements View.OnClickListener
         catch (Throwable ignored) {}
     }
 
+    private void addIc(LinearLayout r, Bitmap b, int sz, int rad, int mr) {
+        if (b == null) return;
+        ImageView iv = iconView(b, px(sz), rad * dp);
+        ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(mr);
+        r.addView(iv);
+    }
+
+    private LinearLayout.LayoutParams llp(int w, int h, float wt, int lm, int tm, int bm) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h, wt);
+        if (lm > 0) lp.leftMargin = px(lm);
+        if (tm > 0) lp.topMargin = px(tm);
+        if (bm > 0) lp.bottomMargin = px(bm);
+        return lp;
+    }
+
     private LinearLayout row(String lbl, int c, Bitmap ic, float sp, int ph, int pv, int mb, int bgc, boolean med, int id) {
         LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
         if (bgc != 0) r.setBackground(bg(bgc, 12f * dp, 0));
         r.setPadding(px(ph), px(pv), px(ph), px(pv));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); if (mb > 0) lp.bottomMargin = px(mb); r.setLayoutParams(lp);
-        if (ic != null) { ImageView iv = iconView(ic, px(22), 6f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(bgc != 0 ? 12 : 10); r.addView(iv); }
+        r.setLayoutParams(llp(-1, -2, 0f, 0, 0, mb));
+        addIc(r, ic, 22, 6, bgc != 0 ? 12 : 10);
         r.addView(text(lbl, sp, c, med)); if (id != 0) { r.setId(id); r.setOnClickListener(this); } return r;
     }
 
     private TextView secLabel(String s) {
         TextView t = text(s, 12f, C_DIM, false);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(8); t.setLayoutParams(lp); return t;
+        t.setLayoutParams(llp(-1, -2, 0f, 0, 0, 8)); return t;
     }
 
     private TextView text(String s, float sp, int c, boolean med) {
