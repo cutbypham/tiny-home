@@ -2,6 +2,8 @@
 
 A **15.19 KB** (`15,552 B`) pure-Java Android home screen launcher with **zero dependencies**, **zero Kotlin**, and **zero internet permission**.
 
+> Smaller than a screenshot of itself. Ranked #1 smallest full-featured Android launcher (and yes, we kept the icons).
+
 <p align="center">
   <img src="docs/screenshot.png" width="240" alt="tiny-home home screen" />
   <img src="docs/screenshot-3.jpg" width="240" alt="tiny-home long-press quick actions menu" />
