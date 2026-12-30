@@ -60,9 +60,21 @@ public class TinyV2Sign {
         );
 
         Signature sig = Signature.getInstance(jcaAlg);
-        sig.initSign(privKey);
-        sig.update(signedData);
-        byte[] sigBytes = sig.sign();
+        byte[] sigBytes = null;
+        if (isEc) {
+            // Grind non-deterministic ECDSA nonce for smallest DER encoding (saves 1-3B, same key)
+            for (int i = 0; i < 64; i++) {
+                sig.initSign(privKey);
+                sig.update(signedData);
+                byte[] cand = sig.sign();
+                if (sigBytes == null || cand.length < sigBytes.length) sigBytes = cand;
+                if (sigBytes.length <= 70) break;
+            }
+        } else {
+            sig.initSign(privKey);
+            sig.update(signedData);
+            sigBytes = sig.sign();
+        }
 
         byte[] sigEntry = lenPrefixed(concat(le32(sigAlgId), lenPrefixed(sigBytes)));
         byte[] signer = concat(

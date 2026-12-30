@@ -560,8 +560,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private void renderAppMenu(Object[] app, List<Object[]> sc) {
         if (overlay != null) root.removeView(overlay);
         FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
-        LinearLayout hdr = new LinearLayout(this); hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.setLayoutParams(llp(-1, -2, 0f, 0, 0, 16));
+        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 16), 0, null);
         addIc(hdr, (Bitmap) app[3], 40, 10, 12);
         TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
         hdr.addView(title); hdr.addView(text(app[4] + " opens", 12f, C_SUBTLE, false)); body.addView(hdr);
@@ -583,64 +582,49 @@ public final class MainActivity extends Activity implements View.OnClickListener
         if (overlay != null) root.removeView(overlay);
         FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
 
-        LinearLayout hdr = new LinearLayout(this); hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.setLayoutParams(llp(-1, -2, 0f, 0, 0, 16));
+        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 16), 0, null);
         TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); hdr.addView(t);
-        TextView done = text("Done", 14f, C_WHITE, true); done.setBackground(bg(0x1AFFFFFF, 10f * dp, 0));
-        done.setPadding(px(14), px(8), px(14), px(8)); done.setId(2); done.setOnClickListener(this); hdr.addView(done); body.addView(hdr);
+        hdr.addView(chip("Done", 14f, C_WHITE, 0x1AFFFFFF, 10, 0, 14, 8, null, 2, null)); body.addView(hdr);
 
         body.addView(secLabel("Display Style"));
-        LinearLayout styles = new LinearLayout(this);
-        styles.setLayoutParams(llp(-1, -2, 0f, 0, 0, 18));
+        LinearLayout styles = box(0, 0, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 18), 0, null);
         String[] sNames = {"Icons + Text", "Icons", "Text"};
         for (int i = 0; i < 3; i++) {
             boolean sel = appStyle == i;
-            TextView pill = text(sNames[i], 13f, sel ? C_BLACK : C_WHITE, true); pill.setGravity(Gravity.CENTER);
-            pill.setBackground(bg(sel ? C_WHITE : 0x14FFFFFF, 12f * dp, sel ? C_WHITE : 0x1FFFFFFF));
-            pill.setPadding(0, px(13), 0, px(13));
-            pill.setLayoutParams(llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0)); pill.setId(3); pill.setTag(i); pill.setOnClickListener(this); styles.addView(pill);
+            styles.addView(chip(sNames[i], 13f, sel ? C_BLACK : C_WHITE, sel ? C_WHITE : 0x14FFFFFF, 12, sel ? C_WHITE : 0x1FFFFFFF, 0, 13, llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0), 3, i));
         }
         body.addView(styles);
 
         body.addView(secLabel("Swipe Shortcuts"));
-        LinearLayout sw = new LinearLayout(this);
-        sw.setLayoutParams(llp(-1, -2, 0f, 0, 0, 10));
+        LinearLayout sw = box(0, 0, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 10), 0, null);
         for (int i = 0; i < 2; i++) {
             String[] cur = i == 0 ? swipeLeft : swipeRight; boolean act = pickingDir == i;
-            LinearLayout box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackground(bg(act ? 0x26FFFFFF : 0x0DFFFFFF, 12f * dp, act ? C_WHITE : 0x14FFFFFF));
-            box.setPadding(px(12), px(11), px(12), px(11));
-            box.setLayoutParams(llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0));
-            box.addView(text(i == 0 ? "Swipe Left" : "Swipe Right", 11f, C_SUBTLE, false));
-            box.addView(text(cur != null ? cur[1] : "None", 13f, C_WHITE, true));
-            box.setId(4); box.setTag(i); box.setOnClickListener(this); sw.addView(box);
+            LinearLayout b = box(1, 0, act ? 0x26FFFFFF : 0x0DFFFFFF, 12, act ? C_WHITE : 0x14FFFFFF, 12, 11, llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0), 4, i);
+            b.addView(text(i == 0 ? "Swipe Left" : "Swipe Right", 11f, C_SUBTLE, false));
+            b.addView(text(cur != null ? cur[1] : "None", 13f, C_WHITE, true));
+            sw.addView(b);
         }
         body.addView(sw);
         if (pickingDir >= 0) body.addView(buildSwipePicker());
 
         List<Object[]> hidden = new ArrayList<>();
         for (Object[] e : apps) if ((Boolean) e[5]) hidden.add(e);
-        LinearLayout hRow = new LinearLayout(this); hRow.setGravity(Gravity.CENTER_VERTICAL);
-        hRow.setBackground(bg(0x0DFFFFFF, 12f * dp, 0)); hRow.setPadding(px(14), px(13), px(14), px(13));
-        hRow.setLayoutParams(llp(-1, -2, 0f, 0, 10, 10));
+        LinearLayout hRow = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 12, 0, 14, 13, llp(-1, -2, 0f, 0, 10, 10), 5, null);
         TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
         hRow.addView(hLbl); hRow.addView(text(showHidden ? "▲" : "▼", 12f, C_DIM, false));
-        hRow.setId(5); hRow.setOnClickListener(this); body.addView(hRow);
+        body.addView(hRow);
 
         if (showHidden) {
             if (hidden.isEmpty()) {
                 TextView em = text("No hidden apps", 13f, C_SUBTLE, false); em.setGravity(Gravity.CENTER); em.setPadding(0, px(10), 0, px(14)); body.addView(em);
             } else {
-                LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout list = box(1, 0, 0, 0, 0, 0, 0, null, 0, null);
                 for (Object[] e : hidden) {
-                    LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
-                    r.setBackground(bg(0x0DFFFFFF, 12f * dp, 0)); r.setPadding(px(14), px(12), px(14), px(12));
-                    r.setLayoutParams(llp(-1, -2, 0f, 0, 0, 8));
+                    LinearLayout r = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 12, 0, 14, 12, llp(-1, -2, 0f, 0, 0, 8), 0, null);
                     addIc(r, (Bitmap) e[3], 30, 8, 12);
                     TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); r.addView(l);
-                    TextView sh = text("Show", 13f, C_GREEN, true); sh.setBackground(bg(0x1A4ADE80, 8f * dp, 0));
-                    sh.setPadding(px(12), px(6), px(12), px(6)); sh.setId(6); sh.setTag(e[0]); sh.setOnClickListener(this);
-                    r.addView(sh); list.addView(r);
+                    r.addView(chip("Show", 13f, C_GREEN, 0x1A4ADE80, 8, 0, 12, 6, null, 6, e[0]));
+                    list.addView(r);
                 }
                 body.addView(maxScroll(list, px(240)));
             }
@@ -784,13 +768,33 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return lp;
     }
 
+    private LinearLayout box(int orient, int grav, int bgc, int rad, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
+        LinearLayout l = new LinearLayout(this);
+        if (orient != 0) l.setOrientation(orient);
+        if (grav != 0) l.setGravity(grav);
+        if (bgc != 0) l.setBackground(bg(bgc, rad * dp, st));
+        if (ph != 0 || pv != 0) l.setPadding(px(ph), px(pv), px(ph), px(pv));
+        if (lp != null) l.setLayoutParams(lp);
+        if (id != 0) { l.setId(id); l.setOnClickListener(this); }
+        if (tag != null) l.setTag(tag);
+        return l;
+    }
+
+    private TextView chip(String s, float sp, int c, int bgc, int rad, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
+        TextView t = text(s, sp, c, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(bg(bgc, rad * dp, st));
+        t.setPadding(px(ph), px(pv), px(ph), px(pv));
+        if (lp != null) t.setLayoutParams(lp);
+        t.setId(id); t.setTag(tag); t.setOnClickListener(this);
+        return t;
+    }
+
     private LinearLayout row(String lbl, int c, Bitmap ic, float sp, int ph, int pv, int mb, int bgc, boolean med, int id) {
-        LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
-        if (bgc != 0) r.setBackground(bg(bgc, 12f * dp, 0));
-        r.setPadding(px(ph), px(pv), px(ph), px(pv));
-        r.setLayoutParams(llp(-1, -2, 0f, 0, 0, mb));
+        LinearLayout r = box(0, Gravity.CENTER_VERTICAL, bgc, 12, 0, ph, pv, llp(-1, -2, 0f, 0, 0, mb), id, null);
         addIc(r, ic, 22, 6, bgc != 0 ? 12 : 10);
-        r.addView(text(lbl, sp, c, med)); if (id != 0) { r.setId(id); r.setOnClickListener(this); } return r;
+        r.addView(text(lbl, sp, c, med));
+        return r;
     }
 
     private TextView secLabel(String s) {
