@@ -14,10 +14,11 @@ $ZipAlign   = "$BuildTools\zipalign.exe"
 $D8Jar      = "$BuildTools\lib\d8.jar"
 $ApkSigner  = "$BuildTools\lib\apksigner.jar"
 $SevenZip   = "C:\Program Files\7-Zip\7z.exe"
-$Keystore   = "$env:USERPROFILE\.android\debug.keystore"
+$Keystore   = "$Root\tinyhome-ec.keystore"
+$KeyAlias   = "k"
 
-$VersionCode = 27
-$VersionName = "0.5.5"
+$VersionCode = 28
+$VersionName = "0.5.6"
 $MinSdk      = 26
 $TargetSdk   = 35
 $Pkg         = "com.cutbypham.tinyhome"
@@ -28,43 +29,23 @@ New-Item -ItemType Directory -Force -Path "$OutDir\res-flat", "$OutDir\gen", "$O
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
 
-Write-Host "[1/6] aapt2 compile..." -ForegroundColor Cyan
-$resXmls = Get-ChildItem -Recurse "$Root\app\src\main\res" -File | ForEach-Object { $_.FullName }
-& $Aapt2 compile --dir "$Root\app\src\main\res" -o "$OutDir\res.zip"
-if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
-
+Write-Host "[1/6] aapt2 link (zero resources)..." -ForegroundColor Cyan
 # Generate a trimmed manifest for aapt2 (inject package attribute + strip comments)
 $rawManifest = Get-Content "$Root\app\src\main\AndroidManifest.xml" -Raw
 $rawManifest = $rawManifest -replace '<!--[\s\S]*?-->', ''
 $rawManifest = $rawManifest -replace '<manifest xmlns:android="http://schemas.android.com/apk/res/android">', "<manifest xmlns:android=`"http://schemas.android.com/apk/res/android`" package=`"$Pkg`">"
 Set-Content -Path "$OutDir\AndroidManifest.xml" -Value $rawManifest -Encoding UTF8
 
-Write-Host "[2/6] aapt2 link..." -ForegroundColor Cyan
 & $Aapt2 link `
     -I $AndroidJar `
     --manifest "$OutDir\AndroidManifest.xml" `
-    --package-id 0x7f `
     --min-sdk-version $MinSdk `
     --target-sdk-version $TargetSdk `
     --version-code $VersionCode `
     --version-name $VersionName `
-    --java "$OutDir\gen" `
-    --proguard "$OutDir\aapt_rules.pro" `
     --no-version-vectors `
-    -o "$OutDir\unsigned-raw.apk" `
-    "$OutDir\res.zip"
+    -o "$OutDir\unsigned-opt.apk"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
-
-# Also run aapt2 optimize to shorten resource paths + deduplicate table
-& $Aapt2 optimize `
-    --shorten-resource-paths `
-    --collapse-resource-names `
-    --target-densities nodpi `
-    -o "$OutDir\unsigned-opt.apk" `
-    "$OutDir\unsigned-raw.apk"
-if ($LASTEXITCODE -ne 0) {
-    Copy-Item "$OutDir\unsigned-raw.apk" "$OutDir\unsigned-opt.apk"
-}
 
 Write-Host "[3/6] javac..." -ForegroundColor Cyan
 $javaFiles = @(
@@ -111,16 +92,13 @@ Write-Host "[5/6] Repack with 7z (-mx=9 -mpass=15 -mfb=258)..." -ForegroundColor
 # Extract optimized apk contents into stage/
 & $SevenZip x -y "$OutDir\unsigned-opt.apk" "-o$OutDir\stage" | Out-Null
 Copy-Item "$OutDir\dex\classes.dex" "$OutDir\stage\classes.dex" -Force
-# Remove any leftover META-INF metadata
+# Remove resources.arsc & any leftover META-INF (zero-resource APK!)
 if (Test-Path "$OutDir\stage\META-INF") { Remove-Item -Recurse -Force "$OutDir\stage\META-INF" }
+if (Test-Path "$OutDir\stage\resources.arsc") { Remove-Item -Force "$OutDir\stage\resources.arsc" }
 
 Push-Location "$OutDir\stage"
 $apk7z = "$OutDir\repacked.apk"
-# Store resources.arsc uncompressed (required for targetSdk >= 30)
-& $SevenZip a -tzip -mx=0 $apk7z resources.arsc | Out-Null
-if ($LASTEXITCODE -ne 0) { Pop-Location; throw "7z store resources.arsc failed" }
-# Max-compress everything else (classes.dex, AndroidManifest.xml, res/*)
-$toCompress = Get-ChildItem -Recurse -File | Where-Object { $_.Name -ne 'resources.arsc' } | ForEach-Object {
+$toCompress = Get-ChildItem -Recurse -File | ForEach-Object {
     $_.FullName.Substring((Get-Location).Path.Length + 1)
 }
 & $SevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 -mtc=off $apk7z $toCompress | Out-Null
@@ -135,7 +113,7 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 if ($LASTEXITCODE -ne 0) { throw "javac TinyV2Sign failed" }
 
 $FinalApk = "$OutDir\tiny-home-v$VersionName-tiny.apk"
-& java -cp "$OutDir" TinyV2Sign "$OutDir\aligned.apk" $FinalApk $Keystore android androiddebugkey android
+& java -cp "$OutDir" TinyV2Sign "$OutDir\aligned.apk" $FinalApk $Keystore android $KeyAlias android
 if ($LASTEXITCODE -ne 0) { throw "TinyV2Sign failed" }
 
 & java -jar $ApkSigner verify $FinalApk

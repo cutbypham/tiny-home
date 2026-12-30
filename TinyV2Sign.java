@@ -6,13 +6,13 @@ import java.security.cert.X509Certificate;
 import java.util.*;
 
 /**
- * Minimal, zero-padding APK Signature Scheme v2 signer (RSA-PKCS1-v1_5-SHA256, alg 0x0103).
- * Produces a 100% standards-compliant v2 signature without apksigner's 4 KB verity padding
- * or pre-block page-alignment gaps.
+ * Minimal, zero-padding APK Signature Scheme v2 signer.
+ * Auto-detects ECDSA P-256 (0x0201, ~500B block) or RSA-2048 (0x0103, ~1430B block).
  */
 public class TinyV2Sign {
     private static final int CHUNK_SIZE = 1024 * 1024;
     private static final int SIG_ALG_RSA_PKCS1_SHA256 = 0x0103;
+    private static final int SIG_ALG_ECDSA_SHA256 = 0x0201;
     private static final int V2_BLOCK_ID = 0x7109871a;
     private static final byte[] MAGIC = "APK Sig Block 42".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
 
@@ -37,34 +37,34 @@ public class TinyV2Sign {
         byte[] certDer = cert.getEncoded();
         byte[] pubKeyDer = cert.getPublicKey().getEncoded();
 
+        boolean isEc = "EC".equalsIgnoreCase(privKey.getAlgorithm());
+        int sigAlgId = isEc ? SIG_ALG_ECDSA_SHA256 : SIG_ALG_RSA_PKCS1_SHA256;
+        String jcaAlg = isEc ? "SHA256withECDSA" : "SHA256withRSA";
+
         byte[] apk = Files.readAllBytes(inPath);
         int eocdOff = findEocd(apk);
         if (eocdOff < 0) throw new IllegalArgumentException("EOCD not found");
+
         byte[] sec4 = Arrays.copyOfRange(apk, eocdOff, apk.length);
         int cdOff = ByteBuffer.wrap(sec4).order(ByteOrder.LITTLE_ENDIAN).getInt(16);
-
         byte[] sec1 = Arrays.copyOfRange(apk, 0, cdOff);
         byte[] sec3 = Arrays.copyOfRange(apk, cdOff, eocdOff);
 
-        // Compute v2 content digest (sec4 already has original cdOff pointing to end of sec1)
         byte[] digest = computeContentDigest(sec1, sec3, sec4);
 
-        // Build signedData
-        byte[] digestEntry = lenPrefixed(concat(le32(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed(digest)));
+        byte[] digestEntry = lenPrefixed(concat(le32(sigAlgId), lenPrefixed(digest)));
         byte[] signedData = concat(
-                lenPrefixed(digestEntry),          // digests
-                lenPrefixed(lenPrefixed(certDer)), // certificates
-                le32(0)                            // additionalAttributes (empty)
+                lenPrefixed(digestEntry),
+                lenPrefixed(lenPrefixed(certDer)),
+                le32(0)
         );
 
-        // Sign signedData
-        Signature sig = Signature.getInstance("SHA256withRSA");
+        Signature sig = Signature.getInstance(jcaAlg);
         sig.initSign(privKey);
         sig.update(signedData);
         byte[] sigBytes = sig.sign();
 
-        // Build signer -> v2 block value
-        byte[] sigEntry = lenPrefixed(concat(le32(SIG_ALG_RSA_PKCS1_SHA256), lenPrefixed(sigBytes)));
+        byte[] sigEntry = lenPrefixed(concat(le32(sigAlgId), lenPrefixed(sigBytes)));
         byte[] signer = concat(
                 lenPrefixed(signedData),
                 lenPrefixed(sigEntry),
@@ -72,12 +72,10 @@ public class TinyV2Sign {
         );
         byte[] v2Value = lenPrefixed(lenPrefixed(signer));
 
-        // Build APK Signing Block (NO verity padding!)
         byte[] idValuePair = concat(le64(4L + v2Value.length), le32(V2_BLOCK_ID), v2Value);
-        long blockSize = idValuePair.length + 8L + 16L; // trailing uint64 + 16-byte magic
+        long blockSize = idValuePair.length + 8L + 16L;
         byte[] sigBlock = concat(le64(blockSize), idValuePair, le64(blockSize), MAGIC);
 
-        // Patch EOCD cdOff to point past the signing block
         byte[] patchedSec4 = sec4.clone();
         ByteBuffer.wrap(patchedSec4).order(ByteOrder.LITTLE_ENDIAN).putInt(16, cdOff + sigBlock.length);
 
@@ -87,7 +85,7 @@ public class TinyV2Sign {
             os.write(sec3);
             os.write(patchedSec4);
         }
-        System.out.println("Signed " + outPath + " (" + Files.size(outPath) + " bytes, sigBlock=" + sigBlock.length + "B)");
+        System.out.println("Signed (" + jcaAlg + ") " + outPath + " (" + Files.size(outPath) + " bytes, sigBlock=" + sigBlock.length + "B)");
     }
 
     private static int findEocd(byte[] data) {

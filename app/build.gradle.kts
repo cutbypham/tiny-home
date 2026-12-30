@@ -10,8 +10,8 @@ android {
         applicationId = "com.cutbypham.tinyhome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.5.5"
+        versionCode = 28
+        versionName = "0.5.6"
     }
 
     buildTypes {

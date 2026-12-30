@@ -14,6 +14,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -144,6 +145,7 @@ public final class MainActivity extends Activity {
         dismissPx = 36f * dp;
         slopPx = 16f * dp;
 
+        getWindow().setBackgroundDrawable(new ColorDrawable(C_BLACK));
         getWindow().setStatusBarColor(C_BLACK);
         getWindow().setNavigationBarColor(C_BLACK);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -587,14 +589,14 @@ public final class MainActivity extends Activity {
         hdr.addView(title); hdr.addView(text(app.count + " opens", 11f, C_SUBTLE, false)); body.addView(hdr);
 
         if (!sc.isEmpty()) {
-            for (ShortcutItem s : sc) body.addView(menuRow(s.label, C_WHITE, s.icon, v -> { closeOverlay(); if (launchShortcut(s.info, app.pkg)) bumpCount(app.pkg); }));
+            for (ShortcutItem s : sc) body.addView(row(s.label, C_WHITE, s.icon, 14f, 14, 12, 6, 0x0DFFFFFF, true, v -> { closeOverlay(); if (launchShortcut(s.info, app.pkg)) bumpCount(app.pkg); }));
             View div = new View(this); div.setBackgroundColor(0x14FFFFFF);
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, Math.max(1, px(1))); dlp.topMargin = px(4); dlp.bottomMargin = px(8);
             div.setLayoutParams(dlp); body.addView(div);
         }
-        body.addView(menuRow("App info", C_DIM, null, v -> { closeOverlay(); try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {} }));
-        body.addView(menuRow("Hide app", C_WHITE, null, v -> { closeOverlay(); writeHidden(app.pkg, true); setHiddenMem(app.pkg, true); showUndo(app); }));
-        body.addView(menuRow("Uninstall", C_RED, null, v -> { closeOverlay(); try { startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + app.pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Throwable ignored) {} }));
+        body.addView(row("App info", C_DIM, null, 14f, 14, 12, 6, 0x0DFFFFFF, true, v -> openUri(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + app.pkg)));
+        body.addView(row("Hide app", C_WHITE, null, 14f, 14, 12, 6, 0x0DFFFFFF, true, v -> { closeOverlay(); writeHidden(app.pkg, true); setHiddenMem(app.pkg, true); showUndo(app); }));
+        body.addView(row("Uninstall", C_RED, null, 14f, 14, 12, 6, 0x0DFFFFFF, true, v -> openUri(Intent.ACTION_DELETE, "package:" + app.pkg)));
         root.addView(scrim); overlay = scrim;
     }
 
@@ -679,10 +681,7 @@ public final class MainActivity extends Activity {
         TextView ver = text("tiny-home v" + currentVersion + "  ·  Releases ↗", 11f, C_SUBTLE, false);
         ver.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2); vlp.topMargin = px(8); ver.setLayoutParams(vlp);
-        ver.setOnClickListener(v -> {
-            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cutbypham/tiny-home/releases/latest")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-            catch (Throwable ignored) {}
-        });
+        ver.setOnClickListener(v -> openUri(Intent.ACTION_VIEW, "https://github.com/cutbypham/tiny-home/releases/latest"));
         body.addView(ver);
 
         root.addView(scrim); overlay = scrim;
@@ -692,15 +691,15 @@ public final class MainActivity extends Activity {
         LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(px(6), px(6), px(6), px(6));
         if (pickingApp != null) {
             AppEntry sel = pickingApp;
-            list.addView(pickerRow("← Back to apps", C_SUBTLE, null, v -> { pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false; renderSettings(); }));
-            if (loadingShortcuts) list.addView(pickerRow("Loading shortcuts...", C_DIM, null, v -> {}));
+            list.addView(row("← Back to apps", C_SUBTLE, null, 13f, 10, 7, 0, 0, false, v -> { pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false; renderSettings(); }));
+            if (loadingShortcuts) list.addView(row("Loading shortcuts...", C_DIM, null, 13f, 10, 7, 0, 0, false, v -> {}));
             else {
-                list.addView(pickerRow("Open " + sel.label, C_WHITE, sel.icon, v -> applySwipe(dir, new SwipeAction(sel.pkg, sel.label, null))));
-                for (ShortcutItem s : pickedShortcuts) list.addView(pickerRow(s.label, C_WHITE, s.icon, v -> applySwipe(dir, new SwipeAction(sel.pkg, sel.label + ": " + s.label, s.info.getId()))));
+                list.addView(row("Open " + sel.label, C_WHITE, sel.icon, 13f, 10, 7, 0, 0, false, v -> applySwipe(dir, new SwipeAction(sel.pkg, sel.label, null))));
+                for (ShortcutItem s : pickedShortcuts) list.addView(row(s.label, C_WHITE, s.icon, 13f, 10, 7, 0, 0, false, v -> applySwipe(dir, new SwipeAction(sel.pkg, sel.label + ": " + s.label, s.info.getId()))));
             }
         } else {
-            list.addView(pickerRow("None (disabled)", C_DIM, null, v -> applySwipe(dir, null)));
-            for (AppEntry e : apps) list.addView(pickerRow(e.label, C_WHITE, e.icon, v -> {
+            list.addView(row("None (disabled)", C_DIM, null, 13f, 10, 7, 0, 0, false, v -> applySwipe(dir, null)));
+            for (AppEntry e : apps) list.addView(row(e.label, C_WHITE, e.icon, 13f, 10, 7, 0, 0, false, v -> {
                 List<ShortcutItem> c = shortcuts.get(pKey(e.pkg, e.user));
                 if (c != null) {
                     if (!c.isEmpty()) { pickedShortcuts = c; pickingApp = e; renderSettings(); }
@@ -759,19 +758,21 @@ public final class MainActivity extends Activity {
         return body;
     }
 
-    private LinearLayout menuRow(String lbl, int c, Bitmap ic, View.OnClickListener cl) {
-        LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackground(bg(0x0DFFFFFF, 12f * dp, 0)); r.setPadding(px(14), px(12), px(14), px(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.bottomMargin = px(6); r.setLayoutParams(lp);
-        if (ic != null) { ImageView iv = iconView(ic, px(22), 6f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(12); r.addView(iv); }
-        r.addView(text(lbl, 14f, c, true)); r.setOnClickListener(cl); return r;
+    private void openUri(String action, String uri) {
+        closeOverlay();
+        try { startActivity(new Intent(action, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        catch (Throwable ignored) {}
     }
 
-    private LinearLayout pickerRow(String lbl, int c, Bitmap ic, View.OnClickListener cl) {
+    private LinearLayout row(String lbl, int c, Bitmap ic, float sp, int ph, int pv, int mb, int bgc, boolean med, View.OnClickListener cl) {
         LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(px(10), px(7), px(10), px(7)); r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
-        if (ic != null) { ImageView iv = iconView(ic, px(22), 6f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(10); r.addView(iv); }
-        r.addView(text(lbl, 13f, c, false)); r.setOnClickListener(cl); return r;
+        if (bgc != 0) r.setBackground(bg(bgc, 12f * dp, 0));
+        r.setPadding(px(ph), px(pv), px(ph), px(pv));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        if (mb > 0) lp.bottomMargin = px(mb);
+        r.setLayoutParams(lp);
+        if (ic != null) { ImageView iv = iconView(ic, px(22), 6f * dp); ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(bgc != 0 ? 12 : 10); r.addView(iv); }
+        r.addView(text(lbl, sp, c, med)); r.setOnClickListener(cl); return r;
     }
 
     private TextView secLabel(String s) {
@@ -781,7 +782,7 @@ public final class MainActivity extends Activity {
 
     private TextView text(String s, float sp, int c, boolean med) {
         TextView tv = new TextView(this); tv.setText(s); tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); tv.setTextColor(c);
-        if (med) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (med) tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setMaxLines(1); tv.setEllipsize(TextUtils.TruncateAt.END); return tv;
     }
 
@@ -806,12 +807,10 @@ public final class MainActivity extends Activity {
     private int px(int v) { return (int) (v * dp); }
     private static int clamp(int v, int lo, int hi) { return v < lo ? lo : Math.min(v, hi); }
 
-    @SuppressWarnings("deprecation")
     private void buzz() {
         try {
-            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE); if (v == null) return;
-            if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE));
-            else v.vibrate(45L);
+            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (v != null) v.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE));
         } catch (Throwable ignored) {}
     }
 
