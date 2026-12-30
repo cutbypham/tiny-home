@@ -17,8 +17,8 @@ $SevenZip   = "C:\Program Files\7-Zip\7z.exe"
 $Keystore   = "$Root\tinyhome-ec.keystore"
 $KeyAlias   = "k"
 
-$VersionCode = 30
-$VersionName = "0.5.8"
+$VersionCode = 32
+$VersionName = "0.5.10"
 $MinSdk      = 26
 $TargetSdk   = 35
 $Pkg         = "com.cutbypham.tinyhome"
