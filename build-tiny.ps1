@@ -24,7 +24,10 @@ $TargetSdk   = 35
 $Pkg         = "com.cutbypham.tinyhome"
 
 $OutDir = "$Root\build-tiny"
-if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
+$EctExe = (Get-ChildItem -Recurse "$OutDir\ect" -Filter 'ect.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+if (Test-Path $OutDir) {
+    Get-ChildItem $OutDir | Where-Object { $_.Name -ne 'ect' -and $_.Name -ne 'ect.zip' } | Remove-Item -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path "$OutDir\res-flat", "$OutDir\gen", "$OutDir\classes", "$OutDir\dex", "$OutDir\stage" | Out-Null
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -104,6 +107,10 @@ $toCompress = Get-ChildItem -Recurse -File | ForEach-Object {
 & $SevenZip a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 -mtc=off $apk7z $toCompress | Out-Null
 if ($LASTEXITCODE -ne 0) { Pop-Location; throw "7z compress failed" }
 Pop-Location
+if ($EctExe -and (Test-Path $EctExe)) {
+    Write-Host "Running ECT -9 -zip optimization..." -ForegroundColor DarkGray
+    & $EctExe -9 -zip $apk7z | Out-Null
+}
 
 Write-Host "[6/6] zipalign + TinyV2Sign (zero-padding v2) + verify..." -ForegroundColor Cyan
 & $ZipAlign -f 4 "$OutDir\repacked.apk" "$OutDir\aligned.apk"
