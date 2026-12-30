@@ -1,1 +1,4 @@
-# Keep project-specific R8/ProGuard rules here.
+-repackageclasses ""
+-allowaccessmodification
+-optimizationpasses 5
+-dontusemixedcaseclassnames
