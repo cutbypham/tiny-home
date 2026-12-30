@@ -47,6 +47,8 @@ Set-Content -Path "$OutDir\AndroidManifest.xml" -Value $rawManifest -Encoding UT
     --version-code $VersionCode `
     --version-name $VersionName `
     --no-version-vectors `
+    --no-compile-sdk-metadata `
+    --no-xml-namespaces `
     -o "$OutDir\unsigned-opt.apk"
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
