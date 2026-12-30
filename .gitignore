@@ -1,6 +1,7 @@
 # Gradle files
 .gradle/
 build/
+build-tiny/
 .kotlin/
 
 # Local configuration file (sdk path, etc)

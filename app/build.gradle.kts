@@ -10,8 +10,8 @@ android {
         applicationId = "com.cutbypham.tinyhome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.5.2"
+        versionCode = 27
+        versionName = "0.5.5"
     }
 
     buildTypes {
@@ -19,6 +19,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
+            vcsInfo {
+                include = false
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
