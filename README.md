@@ -2,8 +2,6 @@
 
 A **15.37 KB** (`15,742 B`) pure-Java Android home screen launcher with **zero dependencies**, **zero Kotlin**, and **zero internet permission**.
 
-> *Gọn* (Vietnamese): neat, tidy, clutter-free.
-
 <p align="center">
   <img src="docs/screenshot.png" width="240" alt="tiny-home home screen" />
   <img src="docs/screenshot-3.jpg" width="240" alt="tiny-home long-press quick actions menu" />
