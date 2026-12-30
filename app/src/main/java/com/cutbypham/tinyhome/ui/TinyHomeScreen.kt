@@ -14,6 +14,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.positionChange
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -128,6 +129,14 @@ fun TinyHomeScreen(
         val current = menuApp ?: return@LaunchedEffect
         if (onGetCachedShortcuts(current) == null) {
             menuShortcuts = onLoadShortcuts(current)
+        }
+    }
+
+    // Auto-dismiss Undo bar after 3 seconds
+    LaunchedEffect(lastHidden) {
+        if (lastHidden != null) {
+            delay(3000L)
+            lastHidden = null
         }
     }
 
