@@ -30,7 +30,7 @@ Most "minimal" launchers are still megabytes of Jetpack Compose or AndroidX bloa
 
 | Launcher | APK Size | Style / Notes |
 |---|---:|---|
-| **tiny-home v0.5.14** | **~14.9 KB** (`< 15.19 KB`) | Full app icons + labels + thumb-arc + shortcuts |
+| **tiny-home v0.5.15** | **~14.9 KB** (`< 15.19 KB`) | Full app icons + labels + thumb-arc + shortcuts |
 | [KBLauncher-15kB](https://github.com/nikanm32/KBLauncher-15kB) | ~15.4 to 17 KB | Text-only (no icons, no app shortcuts) |
 | Ultra Launcher | ~22 KB | Text-only + gestures |
 | LiteLauncher | ~41 KB | Text-only offline |

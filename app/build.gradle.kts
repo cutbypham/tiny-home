@@ -10,8 +10,8 @@ android {
         applicationId = "com.cutbypham.tinyhome"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "0.5.14"
+        versionCode = 37
+        versionName = "0.5.15"
     }
 
     signingConfigs {
