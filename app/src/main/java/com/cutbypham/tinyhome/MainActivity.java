@@ -9,13 +9,15 @@ import android.content.SharedPreferences;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
 import android.content.pm.ShortcutInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Insets;
 import android.graphics.Outline;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,16 +25,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.UserHandle;
 import android.os.UserManager;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
 import android.provider.Settings;
 import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -43,14 +43,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Zero-dependency single-file launcher.
- * Data tuple indices (avoids 3 extra inner classes in classes.dex):
+ * Data tuple indices (avoids extra inner classes in classes.dex):
  * - app (Object[7]):    0:pkg(String), 1:act(String), 2:label(String), 3:icon(Bitmap), 4:count(int), 5:hidden(boolean), 6:user(UserHandle)
  * - swipe (String[3]):  0:pkg, 1:label, 2:shortcutId
  * - shortcut (Obj[3]):  0:ShortcutInfo, 1:label(String), 2:icon(Bitmap)
@@ -66,26 +65,30 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private final Map<String, List<Object[]>> shortcuts = Collections.synchronizedMap(new HashMap<>());
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private List<Object[]> apps = Collections.emptyList();
-    private int appStyle = STYLE_ICONS;
+    private List<Object[]> apps = Collections.emptyList(), pickedShortcuts;
+    private int appStyle = STYLE_ICONS, pickingDir = -1, insetTop, insetBottom;
     private String[] swipeLeft, swipeRight;
-    private String currentVersion = "0.5.10";
+    private String currentVersion = "";
 
     private FrameLayout root, gridHost;
     private LinearLayout undoBar;
-    private TextView undoLabel;
+    private TextView undoLabel, settingsCue;
     private View overlay, activeCell;
+    private ScrollView sheetScroll;
 
     private Object[] lastHidden, activeMenuApp, pickingApp;
-    private boolean showHidden, loadingShortcuts, rootSwipeFired, scrimDone, cellLongFired, cellMoved;
-    private int pickingDir = -1, insetTop, insetBottom;
-    private List<Object[]> pickedShortcuts = Collections.emptyList();
+    private boolean appsLoaded, showHidden, loadingShortcuts, rootSwipeFired, scrimDone, cellLongFired, cellMoved;
 
-    private float dp = 1f, swipePx, dismissPx, slopPx, rootDownX, rootDownY, scrimY, cellDownX, cellDownY;
+    private float dp = 1f, swipePx, dismissPx, slopPx, rootDownX, rootDownY, cellDownX, cellDownY;
 
     private final Runnable rRootLong = new Task(1, null, null, 0);
     private final Runnable rUndoHide = new Task(2, null, null, 0);
     private final Runnable rCellLong = new Task(3, null, null, 0);
+    private final ViewOutlineProvider round = new ViewOutlineProvider() {
+        @Override public void getOutline(View v, Outline o) {
+            o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getWidth() * 0.27f);
+        }
+    };
 
     private final class Task implements Runnable {
         final int mode, dir;
@@ -100,54 +103,47 @@ public final class MainActivity extends Activity implements View.OnClickListener
                     dismissUndo();
                     break;
                 case 3:
-                    if (!cellMoved && activeCell != null) {
+                    if (!cellMoved && !rootSwipeFired && activeCell != null) {
                         cellLongFired = true; activeCell.setScaleX(1f); activeCell.setScaleY(1f);
                         activeCell.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                         dismissUndo(); openAppMenu((Object[]) activeCell.getTag());
                     }
                     break;
-                case 4: { // bg loadApps
-                    List<Object[]> loaded = loadApps();
-                    main.post(new Task(5, loaded, null, 0));
+                case 4:
+                    main.post(new Task(5, loadApps(), null, 0));
                     break;
-                }
-                case 5: { // main applyApps
+                case 5: {
                     if (isFinishing() || isDestroyed()) return;
+                    appsLoaded = true;
                     List<Object[]> loaded = (List<Object[]>) a;
                     apps = loaded; renderGrid();
-                    String p1 = swipeLeft != null ? swipeLeft[0] : null;
-                    String p2 = swipeRight != null ? swipeRight[0] : null;
-                    if ((p1 != null || p2 != null) && launcherApps.hasShortcutHostPermission()) {
-                        new Thread(new Task(6, loaded, new String[]{p1, p2}, 0)).start();
+                    if ((swipeLeft != null || swipeRight != null) && launcherApps.hasShortcutHostPermission()) {
+                        new Thread(new Task(6, loaded, null, 0)).start();
                     }
                     break;
                 }
-                case 6: { // bg prefetch swipe shortcuts
-                    String[] ps = (String[]) b;
+                case 6: {
+                    String p1 = swipeLeft != null ? swipeLeft[0] : null;
+                    String p2 = swipeRight != null ? swipeRight[0] : null;
                     for (Object[] e : (List<Object[]>) a) {
                         String pkg = (String) e[0];
-                        if (pkg.equals(ps[0]) || pkg.equals(ps[1])) {
+                        if (pkg.equals(p1) || pkg.equals(p2)) {
                             String k = pKey(pkg, (UserHandle) e[6]);
                             if (!shortcuts.containsKey(k)) shortcuts.put(k, fetchShortcuts(e));
                         }
                     }
                     break;
                 }
-                case 7: { // bg load app menu shortcuts
-                    Object[] app = (Object[]) a;
-                    main.post(new Task(8, app, getShortcuts(app), 0));
+                case 7:
+                    main.post(new Task(8, a, getShortcuts((Object[]) a), 0));
                     break;
-                }
-                case 8: { // main render app menu shortcuts
+                case 8:
                     if (activeMenuApp == a && overlay != null) renderAppMenu((Object[]) a, (List<Object[]>) b);
                     break;
-                }
-                case 9: { // bg load picker shortcuts
-                    Object[] e = (Object[]) a;
-                    main.post(new Task(10, e, getShortcuts(e), dir));
+                case 9:
+                    main.post(new Task(10, a, getShortcuts((Object[]) a), dir));
                     break;
-                }
-                case 10: { // main apply picker shortcuts
+                case 10: {
                     if (pickingApp == a && pickingDir == dir) {
                         loadingShortcuts = false;
                         List<Object[]> l = (List<Object[]>) b;
@@ -162,12 +158,12 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     private final LauncherApps.Callback pkgCb = new LauncherApps.Callback() {
-        @Override public void onPackageRemoved(String pkg, UserHandle u) { evict(pkg, u); refreshApps(); }
+        @Override public void onPackageRemoved(String pkg, UserHandle u) { evict(pkg, u, true); refreshApps(); }
         @Override public void onPackageAdded(String pkg, UserHandle u) { refreshApps(); }
-        @Override public void onPackageChanged(String pkg, UserHandle u) { evict(pkg, u); refreshApps(); }
+        @Override public void onPackageChanged(String pkg, UserHandle u) { evict(pkg, u, true); refreshApps(); }
         @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { refreshApps(); }
         @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { refreshApps(); }
-        @Override public void onShortcutsChanged(String pkg, List<ShortcutInfo> sc, UserHandle u) { evictShortcuts(pkg, u); }
+        @Override public void onShortcutsChanged(String pkg, List<ShortcutInfo> sc, UserHandle u) { evict(pkg, u, false); }
     };
 
     @SuppressWarnings("deprecation")
@@ -177,10 +173,11 @@ public final class MainActivity extends Activity implements View.OnClickListener
         dp = getResources().getDisplayMetrics().density;
         swipePx = 42f * dp; dismissPx = 36f * dp; slopPx = 16f * dp;
 
-        getWindow().setBackgroundDrawable(new ColorDrawable(C_BLACK));
-        getWindow().setStatusBarColor(C_BLACK);
-        getWindow().setNavigationBarColor(C_BLACK);
-        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
+        Window w = getWindow();
+        w.setBackgroundDrawable(bg(C_BLACK, 0f, 0));
+        w.setStatusBarColor(C_BLACK);
+        w.setNavigationBarColor(C_BLACK);
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
 
         prefs = getSharedPreferences("tinyhome_prefs", MODE_PRIVATE);
         launcherApps = (LauncherApps) getSystemService(LAUNCHER_APPS_SERVICE);
@@ -198,7 +195,24 @@ public final class MainActivity extends Activity implements View.OnClickListener
         gridHost.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         gridHost.addOnLayoutChangeListener(this);
         root.addView(gridHost);
-        undoBar = buildUndoBar();
+
+        settingsCue = text("—", 18f, 0x40FFFFFF, true);
+        settingsCue.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        settingsCue.setLayoutParams(new FrameLayout.LayoutParams(px(96), px(48), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+        settingsCue.setContentDescription("Settings");
+        settingsCue.setId(8);
+        settingsCue.setOnClickListener(this);
+        root.addView(settingsCue);
+
+        undoBar = box(0, Gravity.CENTER_VERTICAL, C_SURFACE, 0x22FFFFFF, 14, 6, null, 0, null);
+        undoBar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = px(16); blp.leftMargin = px(16); blp.rightMargin = px(16);
+        undoBar.setLayoutParams(blp);
+        undoLabel = text("", 13f, C_WHITE, false);
+        undoLabel.setLayoutParams(lp(-2, 1f, 0, 0, 0));
+        undoBar.addView(undoLabel);
+        undoBar.addView(chip("Undo", 13f, C_GREEN, 0x1A4ADE80, 0, 14, 10, lp(-2, 0f, 12, 0, 0), 1, null));
         root.addView(undoBar);
         root.setOnApplyWindowInsetsListener(this);
 
@@ -208,7 +222,19 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (overlay == null) handleRootTouch(ev);
+        if (overlay == null) {
+            handleRootTouch(ev);
+        } else {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                rootDownX = ev.getRawX(); rootDownY = ev.getRawY();
+                scrimDone = sheetScroll != null && sheetScroll.canScrollVertically(-1);
+            } else if (act == MotionEvent.ACTION_MOVE && !scrimDone) {
+                float dy = ev.getRawY() - rootDownY;
+                if (dy < -slopPx || (sheetScroll != null && sheetScroll.canScrollVertically(-1))) scrimDone = true;
+                else if (dy > dismissPx && dy > Math.abs(ev.getRawX() - rootDownX)) { scrimDone = true; rootSwipeFired = true; closeOverlay(); return true; }
+            }
+        }
         return super.dispatchTouchEvent(ev);
     }
 
@@ -219,15 +245,16 @@ public final class MainActivity extends Activity implements View.OnClickListener
     @SuppressWarnings("deprecation")
     @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
         if (Build.VERSION.SDK_INT >= 30) {
-            insetTop = in.getInsets(WindowInsets.Type.statusBars()).top;
-            insetBottom = in.getInsets(WindowInsets.Type.navigationBars()).bottom;
+            Insets ins = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            insetTop = ins.top; insetBottom = ins.bottom;
         } else {
             insetTop = in.getSystemWindowInsetTop();
             insetBottom = in.getSystemWindowInsetBottom();
         }
-        int ph = px(12), pv = px(10);
-        gridHost.setPadding(ph, insetTop + pv, ph, insetBottom + pv);
-        ((FrameLayout.LayoutParams) undoBar.getLayoutParams()).bottomMargin = insetBottom + px(14);
+        int ph = px(12);
+        gridHost.setPadding(ph, insetTop + px(10), ph, insetBottom + px(24));
+        ((FrameLayout.LayoutParams) settingsCue.getLayoutParams()).bottomMargin = insetBottom;
+        ((FrameLayout.LayoutParams) undoBar.getLayoutParams()).bottomMargin = insetBottom + px(16);
         if (overlay != null) {
             View body = overlay.findViewWithTag("body");
             if (body != null) body.setPadding(body.getPaddingLeft(), body.getPaddingTop(), body.getPaddingRight(), insetBottom + px(24));
@@ -243,19 +270,17 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return "GRID".equals(s) ? STYLE_GRID : ("TEXT".equals(s) ? STYLE_TEXT : STYLE_ICONS);
     }
 
-    private void writeStyle(int s) {
-        prefs.edit().putString(KEY_STYLE, s == STYLE_GRID ? "GRID" : (s == STYLE_TEXT ? "TEXT" : "ICONS")).apply();
-    }
-
     private Set<String> readHidden() {
         Set<String> s = prefs.getStringSet(KEY_HIDDEN, null);
         return s == null ? new HashSet<>() : new HashSet<>(s);
     }
 
-    private void writeHidden(String pkg, boolean hide) {
+    private void setHidden(String pkg, boolean hide) {
         Set<String> s = readHidden();
         if (hide) s.add(pkg); else s.remove(pkg);
         prefs.edit().putStringSet(KEY_HIDDEN, s).apply();
+        for (Object[] e : apps) if (e[0].equals(pkg)) e[5] = hide;
+        sortApps(apps); renderGrid();
     }
 
     private String[] readSwipe(int d) {
@@ -275,24 +300,11 @@ public final class MainActivity extends Activity implements View.OnClickListener
         ed.apply();
     }
 
-    private void evict(String pkg, UserHandle u) {
-        if (pkg == null) return;
-        if (u != null) { String k = pKey(pkg, u); icons.remove(k); shortcuts.remove(k); }
-        else { dropSuffix(icons, pkg); dropSuffix(shortcuts, pkg); }
-    }
-
-    private void evictShortcuts(String pkg, UserHandle u) {
-        if (pkg == null) return;
-        if (u != null) shortcuts.remove(pKey(pkg, u));
-        else dropSuffix(shortcuts, pkg);
-    }
-
-    private static void dropSuffix(Map<String, ?> m, String pkg) {
-        String sf = ":" + pkg;
-        synchronized (m) {
-            Iterator<String> it = m.keySet().iterator();
-            while (it.hasNext()) if (it.next().endsWith(sf)) it.remove();
-        }
+    private void evict(String pkg, UserHandle u, boolean withIcon) {
+        if (pkg == null || u == null) return;
+        String k = pKey(pkg, u);
+        if (withIcon) icons.remove(k);
+        shortcuts.remove(k);
     }
 
     private static void sortApps(List<Object[]> l) {
@@ -324,6 +336,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
             if (e.getKey().startsWith(PREFIX_COUNT) && e.getValue() instanceof Integer)
                 counts.put(e.getKey().substring(PREFIX_COUNT.length()), (Integer) e.getValue());
         }
+        int iconBmpPx = clamp(px(56), 96, 192);
         List<Object[]> out = new ArrayList<>(64);
         Set<String> seen = new HashSet<>(64);
         for (UserHandle u : um.getUserProfiles()) {
@@ -333,7 +346,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 String k = pKey(pkg, u);
                 if (!seen.add(k)) continue;
                 Bitmap bmp = icons.get(k);
-                if (bmp == null) { bmp = toBmp(info.getBadgedIcon(0), 96); icons.put(k, bmp); }
+                if (bmp == null) { bmp = toBmp(info.getBadgedIcon(0), iconBmpPx); icons.put(k, bmp); }
                 CharSequence lbl = info.getLabel();
                 Integer cnt = counts.get(pkg);
                 out.add(new Object[]{pkg, info.getComponentName().getClassName(),
@@ -350,8 +363,6 @@ public final class MainActivity extends Activity implements View.OnClickListener
         try {
             launcherApps.startMainActivity(new ComponentName((String) e[0], (String) e[1]), (UserHandle) e[6], null,
                 ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
-            String k = PREFIX_COUNT + e[0];
-            prefs.edit().putInt(k, prefs.getInt(k, 0) + 1).apply();
             return true;
         } catch (Throwable ignored) { return false; }
     }
@@ -389,11 +400,9 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return l;
     }
 
-    private boolean launchShortcut(ShortcutInfo s, String pkg) {
+    private boolean launchShortcut(ShortcutInfo s) {
         try {
             launcherApps.startShortcut(s, null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
-            String k = PREFIX_COUNT + pkg;
-            prefs.edit().putInt(k, prefs.getInt(k, 0) + 1).apply();
             return true;
         } catch (Throwable ignored) { return false; }
     }
@@ -404,7 +413,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
             if (a[2] != null) {
                 for (Object[] s : getShortcuts(e)) {
                     ShortcutInfo si = (ShortcutInfo) s[0];
-                    if (a[2].equals(si.getId())) return launchShortcut(si, (String) e[0]);
+                    if (a[2].equals(si.getId())) return launchShortcut(si);
                 }
             }
             return launch(e);
@@ -422,15 +431,20 @@ public final class MainActivity extends Activity implements View.OnClickListener
             float ax = Math.abs(dx), ay = Math.abs(dy);
             if (ax > slopPx || ay > slopPx) main.removeCallbacks(rRootLong);
             if (ay > swipePx && ay >= ax) {
-                rootSwipeFired = true; buzz(); dismissUndo();
+                cancelCell(); rootSwipeFired = true; tick(); dismissUndo();
                 if (dy < 0f) openSettings(); else expandShade();
             } else if (ax > swipePx && ax > ay) {
                 String[] a = dx < 0f ? swipeLeft : swipeRight;
-                if (a != null) { rootSwipeFired = true; buzz(); dismissUndo(); if (launchSwipe(a)) bumpCount(a[0]); }
+                if (a != null) { cancelCell(); rootSwipeFired = true; tick(); dismissUndo(); if (launchSwipe(a)) bumpCount(a[0]); }
             }
         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
             main.removeCallbacks(rRootLong);
         }
+    }
+
+    private void cancelCell() {
+        main.removeCallbacks(rCellLong);
+        if (activeCell != null) { activeCell.setScaleX(1f); activeCell.setScaleY(1f); }
     }
 
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); closeOverlay(); }
@@ -445,12 +459,9 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private void refreshApps() { new Thread(new Task(4, null, null, 0)).start(); }
 
     private void bumpCount(String pkg) {
+        String k = PREFIX_COUNT + pkg;
+        prefs.edit().putInt(k, prefs.getInt(k, 0) + 1).apply();
         for (Object[] e : apps) if (e[0].equals(pkg)) e[4] = (Integer) e[4] + 1;
-        sortApps(apps); renderGrid();
-    }
-
-    private void setHiddenMem(String pkg, boolean h) {
-        for (Object[] e : apps) if (e[0].equals(pkg)) e[5] = h;
         sortApps(apps); renderGrid();
     }
 
@@ -460,34 +471,42 @@ public final class MainActivity extends Activity implements View.OnClickListener
         int aw = gridHost.getWidth() - gridHost.getPaddingLeft() - gridHost.getPaddingRight();
         int ah = gridHost.getHeight() - gridHost.getPaddingTop() - gridHost.getPaddingBottom();
         gridHost.removeAllViews();
-        if (vis.isEmpty() || aw <= 0 || ah <= 0) return;
+        if (aw <= 0 || ah <= 0) return;
+        if (vis.isEmpty()) {
+            if (appsLoaded) {
+                TextView empty = text("Swipe up for settings", 14f, C_SUBTLE, false);
+                empty.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+                empty.setId(8); empty.setOnClickListener(this);
+                gridHost.addView(empty);
+            }
+            return;
+        }
 
         int n = vis.size();
         int cols = appStyle == STYLE_TEXT ? (n <= 48 ? 3 : 4) : (n <= 32 ? 4 : n <= 45 ? 5 : n <= 66 ? 6 : 7);
         int rows = (n + cols - 1) / cols;
         int total = rows * cols;
-        int[] sr = new int[total], sc = new int[total];
-        int idx = 0;
-        for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) { sr[idx] = r; sc[idx] = c; idx++; }
+        int[] pos = new int[total];
+        for (int i = 0; i < total; i++) pos[i] = i;
         int tr = rows - 1, tc = cols - 1;
         for (int i = 1; i < total; i++) {
-            int cr = sr[i], cc = sc[i], j = i - 1;
+            int p = pos[i], cr = p / cols, cc = p % cols, j = i - 1;
             double dc = (tr - cr) * (tr - cr) * 1.15 + (tc - cc) * (tc - cc);
             while (j >= 0) {
-                double dp2 = (tr - sr[j]) * (tr - sr[j]) * 1.15 + (tc - sc[j]) * (tc - sc[j]);
-                if (dc < dp2 || (dc == dp2 && (cr > sr[j] || (cr == sr[j] && cc > sc[j])))) { sr[j + 1] = sr[j]; sc[j + 1] = sc[j]; j--; }
+                int pj = pos[j], jr = pj / cols, jc = pj % cols;
+                double dp2 = (tr - jr) * (tr - jr) * 1.15 + (tc - jc) * (tc - jc);
+                if (dc < dp2 || (dc == dp2 && pj < p)) { pos[j + 1] = pj; j--; }
                 else break;
             }
-            sr[j + 1] = cr; sc[j + 1] = cc;
+            pos[j + 1] = p;
         }
-        Object[][][] grid = new Object[rows][cols][];
-        for (int i = 0; i < n; i++) grid[sr[i]][sc[i]] = vis.get(i);
+        Object[][] grid = new Object[total][];
+        for (int i = 0; i < n; i++) grid[pos[i]] = vis.get(i);
 
         int rGap = px(appStyle == STYLE_TEXT ? 6 : 8), cGap = px(appStyle == STYLE_TEXT ? 6 : 4);
         int cellW = (aw - cGap * (cols - 1)) / cols;
-        int cellH = clamp((ah - rGap * (rows - 1)) / rows, px(18), px(appStyle == STYLE_TEXT ? 48 : 88));
-        int iconSize = clamp(Math.min((int) (cellW * 0.78f), Math.max(cellH - (appStyle == STYLE_GRID ? px(16) : 0), px(24))), px(26), px(56));
-        float iconR = iconSize * 0.28f;
+        int cellH = clamp((ah - rGap * (rows - 1)) / rows, px(appStyle == STYLE_TEXT ? 30 : 24), px(appStyle == STYLE_TEXT ? 48 : 88));
+        int iconSize = clamp(Math.min((int) (cellW * 0.78f), Math.max(cellH - (appStyle == STYLE_GRID ? px(18) : 0), px(24))), px(26), px(56));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.BOTTOM);
@@ -500,9 +519,9 @@ public final class MainActivity extends Activity implements View.OnClickListener
             for (int c = 0; c < cols; c++) {
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, cellH, 1f);
                 if (c > 0) clp.leftMargin = cGap;
-                Object[] e = grid[r][c];
+                Object[] e = grid[r * cols + c];
                 if (e == null) { View sp = new View(this); sp.setLayoutParams(clp); row.addView(sp); }
-                else row.addView(buildCell(e, iconSize, iconR, clp));
+                else row.addView(buildCell(e, iconSize, clp));
             }
             col.addView(row);
         }
@@ -510,42 +529,33 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private View buildCell(Object[] app, int iconSize, float iconR, LinearLayout.LayoutParams lp) {
+    private View buildCell(Object[] app, int iconSize, LinearLayout.LayoutParams lp) {
         View cell;
         boolean used = (Integer) app[4] > 0;
+        String lbl = (String) app[2];
         if (appStyle == STYLE_TEXT) {
-            FrameLayout f = new FrameLayout(this); f.setLayoutParams(lp); f.setPadding(px(4), 0, px(4), 0);
-            TextView tv = text((String) app[2], 13f, used ? C_WHITE : C_DIM, used); tv.setGravity(Gravity.END);
+            FrameLayout f = new FrameLayout(this); f.setLayoutParams(lp); f.setPadding(px(6), 0, px(6), 0);
+            TextView tv = text(lbl, 13f, used ? C_WHITE : C_DIM, used); tv.setGravity(Gravity.END);
             tv.setLayoutParams(new FrameLayout.LayoutParams(-1, -2, Gravity.END | Gravity.CENTER_VERTICAL));
             f.addView(tv); cell = f;
         } else {
             LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setLayoutParams(lp);
-            l.addView(iconView((Bitmap) app[3], iconSize, iconR));
+            l.addView(iconView((Bitmap) app[3], iconSize));
             if (appStyle == STYLE_GRID) {
-                TextView tv = text((String) app[2], 10f, used ? C_WHITE : C_DIM, false); tv.setGravity(Gravity.CENTER); tv.setPadding(px(2), 0, px(2), 0);
-                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2); tlp.topMargin = px(3); tv.setLayoutParams(tlp);
+                TextView tv = text(lbl, 11f, used ? C_WHITE : C_DIM, false); tv.setGravity(Gravity.CENTER); tv.setPadding(px(2), 0, px(2), 0);
+                tv.setLayoutParams(lp(-1, 0f, 0, 3, 0));
                 l.addView(tv);
             }
             cell = l;
         }
-        cell.setId(99); cell.setTag(app); cell.setOnTouchListener(this);
+        cell.setContentDescription(lbl);
+        cell.setTag(app); cell.setOnTouchListener(this);
         return cell;
-    }
-
-    private LinearLayout buildUndoBar() {
-        LinearLayout bar = new LinearLayout(this); bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(bg(C_SURFACE, 12f * dp, 0)); bar.setPadding(px(14), px(10), px(14), px(10)); bar.setVisibility(View.GONE);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        blp.bottomMargin = px(14); blp.leftMargin = px(16); blp.rightMargin = px(16); bar.setLayoutParams(blp);
-        undoLabel = text("", 13f, C_WHITE, false); undoLabel.setLayoutParams(new LinearLayout.LayoutParams(-2, -2, 1f));
-        TextView undo = text("Undo", 13f, C_GREEN, true); undo.setPadding(px(16), 0, 0, 0);
-        undo.setId(1); undo.setOnClickListener(this);
-        bar.addView(undoLabel); bar.addView(undo); return bar;
     }
 
     private void showUndo(Object[] app) {
         lastHidden = app; undoLabel.setText("Hidden " + app[2]); undoBar.setVisibility(View.VISIBLE);
-        main.removeCallbacks(rUndoHide); main.postDelayed(rUndoHide, 3000L);
+        main.removeCallbacks(rUndoHide); main.postDelayed(rUndoHide, 4000L);
     }
 
     private void dismissUndo() { main.removeCallbacks(rUndoHide); lastHidden = null; undoBar.setVisibility(View.GONE); }
@@ -558,49 +568,49 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     private void renderAppMenu(Object[] app, List<Object[]> sc) {
-        if (overlay != null) root.removeView(overlay);
-        FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
-        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 16), 0, null);
-        addIc(hdr, (Bitmap) app[3], 40, 10, 12);
-        TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
-        hdr.addView(title); hdr.addView(text(app[4] + " opens", 12f, C_SUBTLE, false)); body.addView(hdr);
+        LinearLayout body = openSheet();
+        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0, null);
+        addIc(hdr, (Bitmap) app[3], 40, 12);
+        TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(lp(0, 1f, 0, 0, 0));
+        int cnt = (Integer) app[4];
+        hdr.addView(title); hdr.addView(text(cnt + (cnt == 1 ? " open" : " opens"), 12f, C_SUBTLE, false)); body.addView(hdr);
 
         if (!sc.isEmpty()) {
-            for (Object[] s : sc) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 15f, 16, 15, 8, 0x0DFFFFFF, true, 10); r.setTag(s); body.addView(r); }
+            for (Object[] s : sc) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 0x0DFFFFFF, 10); r.setTag(s); body.addView(r); }
             View div = new View(this); div.setBackgroundColor(0x14FFFFFF);
-            div.setLayoutParams(llp(-1, Math.max(1, px(1)), 0f, 0, 4, 10)); body.addView(div);
+            LinearLayout.LayoutParams dlp = lp(-1, 0f, 0, 4, 12); dlp.height = Math.max(1, px(1));
+            div.setLayoutParams(dlp); body.addView(div);
         }
-        body.addView(row("App info", C_DIM, null, 15f, 16, 15, 8, 0x0DFFFFFF, true, 11));
-        body.addView(row("Hide app", C_WHITE, null, 15f, 16, 15, 8, 0x0DFFFFFF, true, 12));
-        body.addView(row("Uninstall", C_RED, null, 15f, 16, 15, 8, 0x0DFFFFFF, true, 13));
-        root.addView(scrim); overlay = scrim;
+        LinearLayout pair = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 8), 0, null);
+        pair.addView(chip("App info", 14f, C_DIM, 0x0DFFFFFF, 0, 14, 14, lp(0, 1f, 0, 0, 0), 11, null));
+        pair.addView(chip("Hide app", 14f, C_WHITE, 0x0DFFFFFF, 0, 14, 14, lp(0, 1f, 8, 0, 0), 12, null));
+        body.addView(pair);
+        body.addView(chip("Uninstall", 14f, C_RED, 0x1AF87171, 0, 14, 14, lp(-1, 0f, 0, 0, 0), 13, null));
     }
 
     private void openSettings() { closeOverlay(); renderSettings(); }
 
     private void renderSettings() {
-        if (overlay != null) root.removeView(overlay);
-        FrameLayout scrim = makeScrim(); LinearLayout body = makeSheetBody(); scrim.addView(body);
-
-        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 16), 0, null);
-        TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); hdr.addView(t);
-        hdr.addView(chip("Done", 14f, C_WHITE, 0x1AFFFFFF, 10, 0, 14, 8, null, 2, null)); body.addView(hdr);
+        LinearLayout body = openSheet();
+        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0, null);
+        TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(lp(0, 1f, 0, 0, 0)); hdr.addView(t);
+        hdr.addView(chip("Done", 14f, C_WHITE, 0x1AFFFFFF, 0, 16, 10, null, 2, null)); body.addView(hdr);
 
         body.addView(secLabel("Display Style"));
-        LinearLayout styles = box(0, 0, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 18), 0, null);
+        LinearLayout styles = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 18), 0, null);
         String[] sNames = {"Icons + Text", "Icons", "Text"};
         for (int i = 0; i < 3; i++) {
             boolean sel = appStyle == i;
-            styles.addView(chip(sNames[i], 13f, sel ? C_BLACK : C_WHITE, sel ? C_WHITE : 0x14FFFFFF, 12, sel ? C_WHITE : 0x1FFFFFFF, 0, 13, llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0), 3, i));
+            styles.addView(chip(sNames[i], 13f, sel ? C_BLACK : C_WHITE, sel ? C_WHITE : 0x14FFFFFF, sel ? C_WHITE : 0x1FFFFFFF, 0, 13, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 3, i));
         }
         body.addView(styles);
 
         body.addView(secLabel("Swipe Shortcuts"));
-        LinearLayout sw = box(0, 0, 0, 0, 0, 0, 0, llp(-1, -2, 0f, 0, 0, 10), 0, null);
+        LinearLayout sw = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 10), 0, null);
         for (int i = 0; i < 2; i++) {
             String[] cur = i == 0 ? swipeLeft : swipeRight; boolean act = pickingDir == i;
-            LinearLayout b = box(1, 0, act ? 0x26FFFFFF : 0x0DFFFFFF, 12, act ? C_WHITE : 0x14FFFFFF, 12, 11, llp(0, -2, 1f, i > 0 ? 8 : 0, 0, 0), 4, i);
-            b.addView(text(i == 0 ? "Swipe Left" : "Swipe Right", 11f, C_SUBTLE, false));
+            LinearLayout b = box(1, 0, act ? 0x26FFFFFF : 0x0DFFFFFF, act ? C_WHITE : 0x14FFFFFF, 12, 12, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 4, i);
+            b.addView(text(i == 0 ? "← Swipe Left" : "Swipe Right →", 11f, C_SUBTLE, false));
             b.addView(text(cur != null ? cur[1] : "None", 13f, C_WHITE, true));
             sw.addView(b);
         }
@@ -609,8 +619,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
         List<Object[]> hidden = new ArrayList<>();
         for (Object[] e : apps) if ((Boolean) e[5]) hidden.add(e);
-        LinearLayout hRow = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 12, 0, 14, 13, llp(-1, -2, 0f, 0, 10, 10), 5, null);
-        TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(llp(0, -2, 1f, 0, 0, 0));
+        LinearLayout hRow = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 0, 14, 14, lp(-1, 0f, 0, 10, 10), 5, null);
+        TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(lp(0, 1f, 0, 0, 0));
         hRow.addView(hLbl); hRow.addView(text(showHidden ? "▲" : "▼", 12f, C_DIM, false));
         body.addView(hRow);
 
@@ -618,57 +628,59 @@ public final class MainActivity extends Activity implements View.OnClickListener
             if (hidden.isEmpty()) {
                 TextView em = text("No hidden apps", 13f, C_SUBTLE, false); em.setGravity(Gravity.CENTER); em.setPadding(0, px(10), 0, px(14)); body.addView(em);
             } else {
-                LinearLayout list = box(1, 0, 0, 0, 0, 0, 0, null, 0, null);
+                LinearLayout list = box(1, 0, 0, 0, 0, 0, null, 0, null);
                 for (Object[] e : hidden) {
-                    LinearLayout r = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 12, 0, 14, 12, llp(-1, -2, 0f, 0, 0, 8), 0, null);
-                    addIc(r, (Bitmap) e[3], 30, 8, 12);
-                    TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(llp(0, -2, 1f, 0, 0, 0)); r.addView(l);
-                    r.addView(chip("Show", 13f, C_GREEN, 0x1A4ADE80, 8, 0, 12, 6, null, 6, e[0]));
+                    LinearLayout r = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 0, 14, 10, lp(-1, 0f, 0, 0, 8), 6, e[0]);
+                    addIc(r, (Bitmap) e[3], 30, 12);
+                    TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(lp(0, 1f, 0, 0, 0)); r.addView(l);
+                    TextView sh = text("Show", 13f, C_GREEN, true); sh.setBackground(bg(0x1A4ADE80, 8f * dp, 0)); sh.setPadding(px(12), px(6), px(12), px(6));
+                    r.addView(sh);
                     list.addView(r);
                 }
-                body.addView(maxScroll(list, px(240)));
+                body.addView(maxScroll(list));
             }
         }
 
         TextView ver = text("tiny-home v" + currentVersion + "  ·  Releases ↗", 12f, C_SUBTLE, false);
-        ver.setGravity(Gravity.CENTER);
-        ver.setLayoutParams(llp(-1, -2, 0f, 0, 12, 0));
+        ver.setGravity(Gravity.CENTER); ver.setPadding(0, px(10), 0, px(4));
+        ver.setLayoutParams(lp(-1, 0f, 0, 4, 0));
         ver.setId(7); ver.setOnClickListener(this); body.addView(ver);
-
-        root.addView(scrim); overlay = scrim;
     }
 
     private View buildSwipePicker() {
-        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); list.setPadding(px(6), px(6), px(6), px(6));
+        LinearLayout list = box(1, 0, 0, 0, 6, 6, null, 0, null);
         if (pickingApp != null) {
-            list.addView(row("← Back to apps", C_SUBTLE, null, 14f, 12, 10, 0, 0, false, 20));
-            if (loadingShortcuts) list.addView(row("Loading shortcuts...", C_DIM, null, 14f, 12, 10, 0, 0, false, 0));
+            list.addView(row("← Back to apps", C_SUBTLE, null, 0, 20));
+            if (loadingShortcuts) list.addView(row("Loading shortcuts...", C_DIM, null, 0, 0));
             else {
-                list.addView(row("Open " + pickingApp[2], C_WHITE, (Bitmap) pickingApp[3], 14f, 12, 10, 0, 0, false, 21));
-                for (Object[] s : pickedShortcuts) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 14f, 12, 10, 0, 0, false, 22); r.setTag(s); list.addView(r); }
+                list.addView(row("Open " + pickingApp[2], C_WHITE, (Bitmap) pickingApp[3], 0, 21));
+                if (pickedShortcuts != null) for (Object[] s : pickedShortcuts) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 0, 22); r.setTag(s); list.addView(r); }
             }
         } else {
-            list.addView(row("None (disabled)", C_DIM, null, 14f, 12, 10, 0, 0, false, 23));
-            for (Object[] e : apps) { View r = row((String) e[2], C_WHITE, (Bitmap) e[3], 14f, 12, 10, 0, 0, false, 24); r.setTag(e); list.addView(r); }
+            list.addView(row("None (disabled)", C_DIM, null, 0, 23));
+            for (Object[] e : apps) { View r = row((String) e[2], C_WHITE, (Bitmap) e[3], 0, 24); r.setTag(e); list.addView(r); }
         }
-        ScrollView sv = maxScroll(list, px(240)); sv.setBackground(bg(0x0AFFFFFF, 12f * dp, 0));
+        ScrollView sv = maxScroll(list); sv.setBackground(bg(0x0AFFFFFF, 12f * dp, 0));
         return sv;
     }
 
+    private void resetPick(int dir) { pickingDir = dir; pickingApp = null; pickedShortcuts = null; loadingShortcuts = false; }
+
     @Override public void onClick(View v) {
         switch (v.getId()) {
-            case 1: if (lastHidden != null) { writeHidden((String) lastHidden[0], false); setHiddenMem((String) lastHidden[0], false); dismissUndo(); } break;
+            case 1: if (lastHidden != null) { setHidden((String) lastHidden[0], false); dismissUndo(); } break;
             case 2: closeOverlay(); break;
-            case 3: int st = (Integer) v.getTag(); writeStyle(st); appStyle = st; renderGrid(); renderSettings(); break;
-            case 4: int d = (Integer) v.getTag(); pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false; pickingDir = pickingDir == d ? -1 : d; renderSettings(); break;
-            case 5: showHidden = !showHidden; renderSettings(); break;
-            case 6: String hp = (String) v.getTag(); writeHidden(hp, false); setHiddenMem(hp, false); renderSettings(); break;
+            case 3: int st = (Integer) v.getTag(); prefs.edit().putString(KEY_STYLE, st == STYLE_GRID ? "GRID" : (st == STYLE_TEXT ? "TEXT" : "ICONS")).apply(); appStyle = st; renderGrid(); renderSettings(); break;
+            case 4: int d = (Integer) v.getTag(); resetPick(pickingDir == d ? -1 : d); if (pickingDir >= 0) showHidden = false; renderSettings(); break;
+            case 5: showHidden = !showHidden; if (showHidden) resetPick(-1); renderSettings(); break;
+            case 6: setHidden((String) v.getTag(), false); renderSettings(); break;
             case 7: openUri(Intent.ACTION_VIEW, "https://github.com/cutbypham/tiny-home/releases/latest"); break;
-            case 10: if (activeMenuApp != null) { Object[] s = (Object[]) v.getTag(); String p = (String) activeMenuApp[0]; closeOverlay(); if (launchShortcut((ShortcutInfo) s[0], p)) bumpCount(p); } break;
+            case 8: tick(); openSettings(); break;
+            case 10: if (activeMenuApp != null) { Object[] s = (Object[]) v.getTag(); String p = (String) activeMenuApp[0]; closeOverlay(); if (launchShortcut((ShortcutInfo) s[0])) bumpCount(p); } break;
             case 11: if (activeMenuApp != null) openUri(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + activeMenuApp[0]); break;
-            case 12: if (activeMenuApp != null) { Object[] a = activeMenuApp; closeOverlay(); writeHidden((String) a[0], true); setHiddenMem((String) a[0], true); showUndo(a); } break;
+            case 12: if (activeMenuApp != null) { Object[] a = activeMenuApp; closeOverlay(); setHidden((String) a[0], true); showUndo(a); } break;
             case 13: if (activeMenuApp != null) openUri(Intent.ACTION_DELETE, "package:" + activeMenuApp[0]); break;
-            case 20: pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false; renderSettings(); break;
+            case 20: resetPick(pickingDir); renderSettings(); break;
             case 21: if (pickingApp != null) applySwipe(pickingDir, new String[]{(String) pickingApp[0], (String) pickingApp[2], null}); break;
             case 22: if (pickingApp != null) { Object[] s = (Object[]) v.getTag(); applySwipe(pickingDir, new String[]{(String) pickingApp[0], pickingApp[2] + ": " + s[1], ((ShortcutInfo) s[0]).getId()}); } break;
             case 23: applySwipe(pickingDir, null); break;
@@ -680,7 +692,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
                     if (!c.isEmpty()) { pickedShortcuts = c; pickingApp = e; renderSettings(); }
                     else applySwipe(dir, new String[]{(String) e[0], (String) e[2], null});
                 } else {
-                    pickingApp = e; pickedShortcuts = Collections.emptyList(); loadingShortcuts = true; renderSettings();
+                    pickingApp = e; pickedShortcuts = null; loadingShortcuts = true; renderSettings();
                     new Thread(new Task(9, e, null, dir)).start();
                 }
                 break;
@@ -691,59 +703,59 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private void applySwipe(int dir, String[] a) {
         writeSwipe(dir, a);
         if (dir == 0) swipeLeft = a; else swipeRight = a;
-        pickingDir = -1; pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false;
+        resetPick(-1);
         renderSettings();
     }
 
     private void closeOverlay() {
         if (overlay != null) { root.removeView(overlay); overlay = null; }
-        activeMenuApp = null; pickingDir = -1; pickingApp = null; pickedShortcuts = Collections.emptyList(); loadingShortcuts = false;
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private FrameLayout makeScrim() {
-        FrameLayout scrim = new FrameLayout(this); scrim.setBackgroundColor(0x99000000);
-        scrim.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        scrim.setId(2); scrim.setOnClickListener(this); scrim.setOnTouchListener(this);
-        return scrim;
+        sheetScroll = null; activeMenuApp = null; resetPick(-1);
     }
 
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouch(View v, MotionEvent ev) {
         int a = ev.getActionMasked();
-        if (v.getId() == 99) {
-            if (a == MotionEvent.ACTION_DOWN) {
-                main.removeCallbacks(rRootLong); activeCell = v; cellDownX = ev.getRawX(); cellDownY = ev.getRawY();
-                cellLongFired = false; cellMoved = false; v.setScaleX(0.92f); v.setScaleY(0.92f);
-                main.postDelayed(rCellLong, 160L); return true;
-            } else if (a == MotionEvent.ACTION_MOVE) {
-                float dx = ev.getRawX() - cellDownX, dy = ev.getRawY() - cellDownY;
-                if (!cellMoved && !cellLongFired && (dx * dx + dy * dy > slopPx * slopPx)) {
-                    cellMoved = true; main.removeCallbacks(rCellLong); v.setScaleX(1f); v.setScaleY(1f);
-                }
-                return true;
-            } else if (a == MotionEvent.ACTION_UP) {
-                main.removeCallbacks(rCellLong); v.setScaleX(1f); v.setScaleY(1f);
-                if (!cellMoved && !cellLongFired && !rootSwipeFired) {
-                    Object[] app = (Object[]) v.getTag(); buzz(); dismissUndo(); if (launch(app)) bumpCount((String) app[0]);
-                }
-                activeCell = null; return true;
-            } else if (a == MotionEvent.ACTION_CANCEL) {
-                cellMoved = true; main.removeCallbacks(rCellLong); v.setScaleX(1f); v.setScaleY(1f); activeCell = null; return true;
+        if (a == MotionEvent.ACTION_DOWN) {
+            main.removeCallbacks(rRootLong); activeCell = v; cellDownX = ev.getRawX(); cellDownY = ev.getRawY();
+            cellLongFired = false; cellMoved = false; v.setScaleX(0.92f); v.setScaleY(0.92f);
+            main.postDelayed(rCellLong, 200L); return true;
+        } else if (a == MotionEvent.ACTION_MOVE) {
+            float dx = ev.getRawX() - cellDownX, dy = ev.getRawY() - cellDownY;
+            if (!cellMoved && !cellLongFired && (dx * dx + dy * dy > slopPx * slopPx)) {
+                cellMoved = true; cancelCell();
             }
-            return false;
+            return true;
+        } else if (a == MotionEvent.ACTION_UP) {
+            cancelCell();
+            if (!cellMoved && !cellLongFired && !rootSwipeFired) {
+                Object[] app = (Object[]) v.getTag(); tick(); dismissUndo(); if (launch(app)) bumpCount((String) app[0]);
+            }
+            activeCell = null; return true;
+        } else if (a == MotionEvent.ACTION_CANCEL) {
+            cellMoved = true; cancelCell(); activeCell = null; return true;
         }
-        if (a == MotionEvent.ACTION_DOWN) { scrimY = ev.getRawY(); scrimDone = false; }
-        else if (a == MotionEvent.ACTION_MOVE && !scrimDone && ev.getRawY() - scrimY > dismissPx) { scrimDone = true; closeOverlay(); return true; }
         return false;
     }
 
-    private LinearLayout makeSheetBody() {
+    private LinearLayout openSheet() {
+        sheetScroll = null;
+        if (overlay != null) root.removeView(overlay);
+        FrameLayout scrim = new FrameLayout(this); scrim.setBackgroundColor(0x99000000);
+        scrim.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        scrim.setId(2); scrim.setOnClickListener(this);
+
         LinearLayout body = new LinearLayout(this); body.setTag("body"); body.setOrientation(LinearLayout.VERTICAL); body.setClickable(true);
         GradientDrawable d = new GradientDrawable(); d.setColor(C_SURFACE); float r = 24f * dp;
-        d.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); body.setBackground(d);
-        body.setPadding(px(20), px(22), px(20), insetBottom + px(24));
+        d.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); d.setStroke(Math.max(1, px(1)), 0x1AFFFFFF); body.setBackground(d);
+        body.setPadding(px(20), px(12), px(20), insetBottom + px(24));
         body.setLayoutParams(new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        View handle = new View(this);
+        handle.setBackground(bg(0x38FFFFFF, 2f * dp, 0));
+        LinearLayout.LayoutParams hlp = lp(px(36), 0f, 0, 0, 14); hlp.height = px(4); hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        handle.setLayoutParams(hlp); body.addView(handle);
+
+        scrim.addView(body);
+        root.addView(scrim); overlay = scrim;
         return body;
     }
 
@@ -753,26 +765,27 @@ public final class MainActivity extends Activity implements View.OnClickListener
         catch (Throwable ignored) {}
     }
 
-    private void addIc(LinearLayout r, Bitmap b, int sz, int rad, int mr) {
+    private void addIc(LinearLayout r, Bitmap b, int sz, int mr) {
         if (b == null) return;
-        ImageView iv = iconView(b, px(sz), rad * dp);
+        ImageView iv = iconView(b, px(sz));
         ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = px(mr);
         r.addView(iv);
     }
 
-    private LinearLayout.LayoutParams llp(int w, int h, float wt, int lm, int tm, int bm) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h, wt);
-        if (lm > 0) lp.leftMargin = px(lm);
-        if (tm > 0) lp.topMargin = px(tm);
-        if (bm > 0) lp.bottomMargin = px(bm);
-        return lp;
+    private LinearLayout.LayoutParams lp(int w, float wt, int lm, int tm, int bm) {
+        LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(w, -2, wt);
+        if (lm > 0) l.leftMargin = px(lm);
+        if (tm > 0) l.topMargin = px(tm);
+        if (bm > 0) l.bottomMargin = px(bm);
+        return l;
     }
 
-    private LinearLayout box(int orient, int grav, int bgc, int rad, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
+    private LinearLayout box(int orient, int grav, int bgc, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
         LinearLayout l = new LinearLayout(this);
         if (orient != 0) l.setOrientation(orient);
         if (grav != 0) l.setGravity(grav);
-        if (bgc != 0) l.setBackground(bg(bgc, rad * dp, st));
+        if (id != 0) l.setBackground(ripple(bgc, st));
+        else if (bgc != 0) l.setBackground(bg(bgc, 12f * dp, st));
         if (ph != 0 || pv != 0) l.setPadding(px(ph), px(pv), px(ph), px(pv));
         if (lp != null) l.setLayoutParams(lp);
         if (id != 0) { l.setId(id); l.setOnClickListener(this); }
@@ -780,44 +793,52 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return l;
     }
 
-    private TextView chip(String s, float sp, int c, int bgc, int rad, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
+    private TextView chip(String s, float sp, int c, int bgc, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
         TextView t = text(s, sp, c, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(bg(bgc, rad * dp, st));
+        t.setBackground(ripple(bgc, st));
         t.setPadding(px(ph), px(pv), px(ph), px(pv));
         if (lp != null) t.setLayoutParams(lp);
         t.setId(id); t.setTag(tag); t.setOnClickListener(this);
         return t;
     }
 
-    private LinearLayout row(String lbl, int c, Bitmap ic, float sp, int ph, int pv, int mb, int bgc, boolean med, int id) {
-        LinearLayout r = box(0, Gravity.CENTER_VERTICAL, bgc, 12, 0, ph, pv, llp(-1, -2, 0f, 0, 0, mb), id, null);
-        addIc(r, ic, 22, 6, bgc != 0 ? 12 : 10);
-        r.addView(text(lbl, sp, c, med));
+    private LinearLayout row(String lbl, int c, Bitmap ic, int bgc, int id) {
+        boolean card = bgc != 0;
+        LinearLayout r = box(0, Gravity.CENTER_VERTICAL, bgc, 0, card ? 16 : 12, card ? 14 : 12, lp(-1, 0f, 0, 0, card ? 8 : 0), id, null);
+        addIc(r, ic, 22, card ? 12 : 10);
+        r.addView(text(lbl, card ? 15f : 14f, c, card));
         return r;
     }
 
     private TextView secLabel(String s) {
         TextView t = text(s, 12f, C_DIM, false);
-        t.setLayoutParams(llp(-1, -2, 0f, 0, 0, 8)); return t;
+        t.setLayoutParams(lp(-1, 0f, 0, 0, 8)); return t;
     }
 
     private TextView text(String s, float sp, int c, boolean med) {
-        TextView tv = new TextView(this); tv.setText(s); tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp); tv.setTextColor(c);
+        TextView tv = new TextView(this); tv.setText(s); tv.setTextSize(sp); tv.setTextColor(c);
         if (med) tv.setTypeface(Typeface.DEFAULT_BOLD); tv.setMaxLines(1); tv.setEllipsize(TextUtils.TruncateAt.END); return tv;
     }
 
-    private ScrollView maxScroll(View ch, int maxH) {
-        ScrollView sv = new ScrollView(this) {
-            @Override protected void onMeasure(int w, int h) { super.onMeasure(w, MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)); }
-        };
-        sv.setVerticalScrollBarEnabled(false); sv.setLayoutParams(new LinearLayout.LayoutParams(-1, -2)); sv.addView(ch); return sv;
+    private ScrollView maxScroll(LinearLayout ch) {
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(-1, ch.getChildCount() > 4 ? px(240) : -2));
+        sv.addView(ch);
+        sheetScroll = sv;
+        return sv;
     }
 
-    private ImageView iconView(Bitmap b, int sz, float r) {
-        ImageView iv = new ImageView(this); iv.setImageBitmap(b); iv.setScaleType(ImageView.ScaleType.FIT_CENTER); iv.setClipToOutline(true);
-        iv.setOutlineProvider(new ViewOutlineProvider() { @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); } });
+    private ImageView iconView(Bitmap b, int sz) {
+        ImageView iv = new ImageView(this); iv.setImageBitmap(b);
+        iv.setClipToOutline(true); iv.setOutlineProvider(round);
         iv.setLayoutParams(new LinearLayout.LayoutParams(sz, sz)); return iv;
+    }
+
+    private Drawable ripple(int c, int st) {
+        GradientDrawable d = bg(c != 0 ? c : C_BLACK, 12f * dp, st);
+        return new RippleDrawable(ColorStateList.valueOf(0x33888888), c != 0 ? d : null, d);
     }
 
     private GradientDrawable bg(int c, float r, int st) {
@@ -827,13 +848,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private int px(int v) { return (int) (v * dp); }
     private static int clamp(int v, int lo, int hi) { return v < lo ? lo : Math.min(v, hi); }
-
-    private void buzz() {
-        try {
-            Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-            if (v != null) v.vibrate(VibrationEffect.createOneShot(45L, VibrationEffect.DEFAULT_AMPLITUDE));
-        } catch (Throwable ignored) {}
-    }
+    private void tick() { root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); }
 
     @SuppressLint({"WrongConstant", "PrivateApi"})
     private void expandShade() {

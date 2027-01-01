@@ -1,4 +1,5 @@
 -repackageclasses ""
 -allowaccessmodification
 -optimizationpasses 5
+-overloadaggressively
 -dontusemixedcaseclassnames
