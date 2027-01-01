@@ -3,6 +3,7 @@ package com.cutbypham.tinyhome;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -12,8 +13,6 @@ import android.content.pm.ShortcutInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Insets;
-import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +30,6 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
@@ -65,35 +63,30 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private final Map<String, List<Object[]>> shortcuts = Collections.synchronizedMap(new HashMap<>());
     private final Handler main = new Handler(Looper.getMainLooper());
 
-    private List<Object[]> apps = Collections.emptyList(), pickedShortcuts;
+    private List<Object[]> apps, pickedShortcuts;
     private int appStyle = STYLE_ICONS, pickingDir = -1, insetTop, insetBottom;
     private String[] swipeLeft, swipeRight;
     private String currentVersion = "";
 
     private FrameLayout root, gridHost;
-    private LinearLayout undoBar;
+    private LinearLayout undoBar, sheetBody;
     private TextView undoLabel, settingsCue;
     private View overlay, activeCell;
     private ScrollView sheetScroll;
 
     private Object[] lastHidden, activeMenuApp, pickingApp;
-    private boolean appsLoaded, showHidden, loadingShortcuts, rootSwipeFired, scrimDone, cellLongFired, cellMoved;
+    private boolean showHidden, loadingShortcuts, rootSwipeFired, scrimDone, cellLongFired, cellMoved;
 
-    private float dp = 1f, swipePx, dismissPx, slopPx, rootDownX, rootDownY, cellDownX, cellDownY;
+    private float dp = 1f, rootDownX, rootDownY;
 
-    private final Runnable rRootLong = new Task(1, null, null, 0);
-    private final Runnable rUndoHide = new Task(2, null, null, 0);
-    private final Runnable rCellLong = new Task(3, null, null, 0);
-    private final ViewOutlineProvider round = new ViewOutlineProvider() {
-        @Override public void getOutline(View v, Outline o) {
-            o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), v.getWidth() * 0.27f);
-        }
-    };
+    private final Runnable rRootLong = new Task(1, null, null);
+    private final Runnable rUndoHide = new Task(2, null, null);
+    private final Runnable rCellLong = new Task(3, null, null);
 
     private final class Task implements Runnable {
-        final int mode, dir;
+        final int mode;
         final Object a, b;
-        Task(int mode, Object a, Object b, int dir) { this.mode = mode; this.a = a; this.b = b; this.dir = dir; }
+        Task(int mode, Object a, Object b) { this.mode = mode; this.a = a; this.b = b; }
         @Override @SuppressWarnings("unchecked") public void run() {
             switch (mode) {
                 case 1:
@@ -110,15 +103,14 @@ public final class MainActivity extends Activity implements View.OnClickListener
                     }
                     break;
                 case 4:
-                    main.post(new Task(5, loadApps(), null, 0));
+                    main.post(new Task(5, loadApps(), null));
                     break;
                 case 5: {
                     if (isFinishing() || isDestroyed()) return;
-                    appsLoaded = true;
                     List<Object[]> loaded = (List<Object[]>) a;
                     apps = loaded; renderGrid();
-                    if ((swipeLeft != null || swipeRight != null) && launcherApps.hasShortcutHostPermission()) {
-                        new Thread(new Task(6, loaded, null, 0)).start();
+                    if ((swipeLeft != null || swipeRight != null) && isDefaultHome()) {
+                        new Thread(new Task(6, loaded, null)).start();
                     }
                     break;
                 }
@@ -127,29 +119,26 @@ public final class MainActivity extends Activity implements View.OnClickListener
                     String p2 = swipeRight != null ? swipeRight[0] : null;
                     for (Object[] e : (List<Object[]>) a) {
                         String pkg = (String) e[0];
-                        if (pkg.equals(p1) || pkg.equals(p2)) {
-                            String k = pKey(pkg, (UserHandle) e[6]);
-                            if (!shortcuts.containsKey(k)) shortcuts.put(k, fetchShortcuts(e));
-                        }
+                        if (pkg.equals(p1) || pkg.equals(p2)) getShortcuts(e);
                     }
                     break;
                 }
                 case 7:
-                    main.post(new Task(8, a, getShortcuts((Object[]) a), 0));
+                    main.post(new Task(8, a, getShortcuts((Object[]) a)));
                     break;
                 case 8:
                     if (activeMenuApp == a && overlay != null) renderAppMenu((Object[]) a, (List<Object[]>) b);
                     break;
                 case 9:
-                    main.post(new Task(10, a, getShortcuts((Object[]) a), dir));
+                    main.post(new Task(10, a, getShortcuts((Object[]) a)));
                     break;
                 case 10: {
-                    if (pickingApp == a && pickingDir == dir) {
+                    if (pickingApp == a && pickingDir >= 0) {
                         loadingShortcuts = false;
                         List<Object[]> l = (List<Object[]>) b;
                         Object[] e = (Object[]) a;
-                        if (!l.isEmpty()) { pickedShortcuts = l; renderSettings(); }
-                        else applySwipe(dir, new String[]{(String) e[0], (String) e[2], null});
+                        if (l != null && !l.isEmpty()) { pickedShortcuts = l; renderSettings(); }
+                        else applySwipe(pickingDir, new String[]{(String) e[0], (String) e[2], null});
                     }
                     break;
                 }
@@ -171,7 +160,6 @@ public final class MainActivity extends Activity implements View.OnClickListener
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         dp = getResources().getDisplayMetrics().density;
-        swipePx = 42f * dp; dismissPx = 36f * dp; slopPx = 16f * dp;
 
         Window w = getWindow();
         w.setBackgroundDrawable(bg(C_BLACK, 0f, 0));
@@ -181,7 +169,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
         prefs = getSharedPreferences("tinyhome_prefs", MODE_PRIVATE);
         launcherApps = (LauncherApps) getSystemService(LAUNCHER_APPS_SERVICE);
-        appStyle = readStyle();
+        String st = prefs.getString(KEY_STYLE, "ICONS");
+        appStyle = "GRID".equals(st) ? STYLE_GRID : ("TEXT".equals(st) ? STYLE_TEXT : STYLE_ICONS);
         swipeLeft = readSwipe(0);
         swipeRight = readSwipe(1);
         try { currentVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
@@ -204,7 +193,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         settingsCue.setOnClickListener(this);
         root.addView(settingsCue);
 
-        undoBar = box(0, Gravity.CENTER_VERTICAL, C_SURFACE, 0x22FFFFFF, 14, 6, null, 0, null);
+        undoBar = box(0, C_SURFACE, 0x22FFFFFF, 14, 6, null, 0);
         undoBar.setVisibility(View.GONE);
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         blp.bottomMargin = px(16); blp.leftMargin = px(16); blp.rightMargin = px(16);
@@ -212,13 +201,21 @@ public final class MainActivity extends Activity implements View.OnClickListener
         undoLabel = text("", 13f, C_WHITE, false);
         undoLabel.setLayoutParams(lp(-2, 1f, 0, 0, 0));
         undoBar.addView(undoLabel);
-        undoBar.addView(chip("Undo", 13f, C_GREEN, 0x1A4ADE80, 0, 14, 10, lp(-2, 0f, 12, 0, 0), 1, null));
+        undoBar.addView(chip("Undo", C_GREEN, 0x1A4ADE80, 0, 10, lp(-2, 0f, 12, 0, 0), 1));
         root.addView(undoBar);
         root.setOnApplyWindowInsetsListener(this);
 
         setContentView(root);
         launcherApps.registerCallback(pkgCb);
         refreshApps();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (overlay != null) {
+            if (activeMenuApp != null) openAppMenu(activeMenuApp);
+            else renderSettings();
+        }
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent ev) {
@@ -231,8 +228,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
                 scrimDone = sheetScroll != null && sheetScroll.canScrollVertically(-1);
             } else if (act == MotionEvent.ACTION_MOVE && !scrimDone) {
                 float dy = ev.getRawY() - rootDownY;
-                if (dy < -slopPx || (sheetScroll != null && sheetScroll.canScrollVertically(-1))) scrimDone = true;
-                else if (dy > dismissPx && dy > Math.abs(ev.getRawX() - rootDownX)) { scrimDone = true; rootSwipeFired = true; closeOverlay(); return true; }
+                if (dy < -px(16) || (sheetScroll != null && sheetScroll.canScrollVertically(-1))) scrimDone = true;
+                else if (dy > px(36) && dy > Math.abs(ev.getRawX() - rootDownX)) { scrimDone = true; rootSwipeFired = true; closeOverlay(); return true; }
             }
         }
         return super.dispatchTouchEvent(ev);
@@ -244,31 +241,18 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     @SuppressWarnings("deprecation")
     @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets in) {
-        if (Build.VERSION.SDK_INT >= 30) {
-            Insets ins = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            insetTop = ins.top; insetBottom = ins.bottom;
-        } else {
-            insetTop = in.getSystemWindowInsetTop();
-            insetBottom = in.getSystemWindowInsetBottom();
-        }
+        insetTop = in.getSystemWindowInsetTop();
+        insetBottom = in.getSystemWindowInsetBottom();
         int ph = px(12);
         gridHost.setPadding(ph, insetTop + px(10), ph, insetBottom + px(24));
         ((FrameLayout.LayoutParams) settingsCue.getLayoutParams()).bottomMargin = insetBottom;
         ((FrameLayout.LayoutParams) undoBar.getLayoutParams()).bottomMargin = insetBottom + px(16);
-        if (overlay != null) {
-            View body = overlay.findViewWithTag("body");
-            if (body != null) body.setPadding(body.getPaddingLeft(), body.getPaddingTop(), body.getPaddingRight(), insetBottom + px(24));
-        }
+        if (sheetBody != null) sheetBody.setPadding(px(20), px(12), px(20), insetBottom + px(24));
         return in;
     }
 
     private static String pKey(String pkg, UserHandle u) { return u.hashCode() + ":" + pkg; }
-    private static String dirPfx(int d) { return d == 0 ? "swipe_left" : "swipe_right"; }
-
-    private int readStyle() {
-        String s = prefs.getString(KEY_STYLE, "ICONS");
-        return "GRID".equals(s) ? STYLE_GRID : ("TEXT".equals(s) ? STYLE_TEXT : STYLE_ICONS);
-    }
+    private static String dirPfx(int d) { return d == 0 ? "swipe_left_" : "swipe_right_"; }
 
     private Set<String> readHidden() {
         Set<String> s = prefs.getStringSet(KEY_HIDDEN, null);
@@ -279,23 +263,24 @@ public final class MainActivity extends Activity implements View.OnClickListener
         Set<String> s = readHidden();
         if (hide) s.add(pkg); else s.remove(pkg);
         prefs.edit().putStringSet(KEY_HIDDEN, s).apply();
-        for (Object[] e : apps) if (e[0].equals(pkg)) e[5] = hide;
-        sortApps(apps); renderGrid();
+        if (apps != null) {
+            for (Object[] e : apps) if (e[0].equals(pkg)) e[5] = hide;
+            sortApps(apps); renderGrid();
+        }
     }
 
     private String[] readSwipe(int d) {
-        String p = dirPfx(d), pkg = prefs.getString(p + "_pkg", null);
-        return pkg == null ? null : new String[]{pkg, prefs.getString(p + "_label", pkg), prefs.getString(p + "_shortcut", null)};
+        String p = dirPfx(d), pkg = prefs.getString(p + "pkg", null);
+        return pkg == null ? null : new String[]{pkg, prefs.getString(p + "label", pkg), prefs.getString(p + "shortcut", null)};
     }
 
     private void writeSwipe(int d, String[] a) {
-        String p = dirPfx(d);
+        String p = dirPfx(d), ks = p + "shortcut";
         SharedPreferences.Editor ed = prefs.edit();
-        if (a == null) ed.remove(p + "_pkg").remove(p + "_label").remove(p + "_shortcut");
+        if (a == null) ed.remove(p + "pkg").remove(p + "label").remove(ks);
         else {
-            ed.putString(p + "_pkg", a[0]).putString(p + "_label", a[1]);
-            if (a[2] != null) ed.putString(p + "_shortcut", a[2]);
-            else ed.remove(p + "_shortcut");
+            ed.putString(p + "pkg", a[0]).putString(p + "label", a[1]);
+            if (a[2] != null) ed.putString(ks, a[2]); else ed.remove(ks);
         }
         ed.apply();
     }
@@ -359,42 +344,45 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return out;
     }
 
+    private Bundle noAnim() { return ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle(); }
+
     private boolean launch(Object[] e) {
         try {
-            launcherApps.startMainActivity(new ComponentName((String) e[0], (String) e[1]), (UserHandle) e[6], null,
-                ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+            launcherApps.startMainActivity(new ComponentName((String) e[0], (String) e[1]), (UserHandle) e[6], null, noAnim());
             return true;
         } catch (Throwable ignored) { return false; }
     }
 
     private List<Object[]> fetchShortcuts(Object[] e) {
+        List<Object[]> out = new ArrayList<>();
         try {
             List<ShortcutInfo> raw = launcherApps.getShortcuts(new LauncherApps.ShortcutQuery()
                 .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
                     | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
                     | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
                 .setPackage((String) e[0]), (UserHandle) e[6]);
-            if (raw == null) return Collections.emptyList();
-            int dpi = getResources().getDisplayMetrics().densityDpi;
-            List<Object[]> out = new ArrayList<>();
-            for (int i = 0; i < raw.size() && out.size() < 5; i++) {
-                ShortcutInfo s = raw.get(i);
-                CharSequence lbl = s.getShortLabel() != null ? s.getShortLabel() : s.getLongLabel();
-                if (lbl == null) continue;
-                Bitmap bmp = null;
-                try { Drawable d = launcherApps.getShortcutIconDrawable(s, dpi); if (d != null) bmp = toBmp(d, 72); }
-                catch (Throwable ignored) {}
-                out.add(new Object[]{s, lbl.toString(), bmp});
+            if (raw != null) {
+                int dpi = getResources().getDisplayMetrics().densityDpi;
+                for (int i = 0; i < raw.size() && out.size() < 5; i++) {
+                    ShortcutInfo s = raw.get(i);
+                    if (!s.isEnabled()) continue;
+                    CharSequence lbl = s.getShortLabel() != null ? s.getShortLabel() : s.getLongLabel();
+                    if (lbl == null) continue;
+                    Bitmap bmp = null;
+                    try { Drawable d = launcherApps.getShortcutIconDrawable(s, dpi); if (d != null) bmp = toBmp(d, 72); }
+                    catch (Throwable ignored) {}
+                    out.add(new Object[]{s, lbl.toString(), bmp});
+                }
             }
-            return out;
-        } catch (Throwable ignored) { return Collections.emptyList(); }
+        } catch (Throwable ignored) {}
+        return out;
     }
 
     private List<Object[]> getShortcuts(Object[] e) {
         String k = pKey((String) e[0], (UserHandle) e[6]);
         List<Object[]> c = shortcuts.get(k);
         if (c != null) return c;
-        if (!launcherApps.hasShortcutHostPermission()) return Collections.emptyList();
+        if (!isDefaultHome()) return Collections.emptyList();
         List<Object[]> l = fetchShortcuts(e);
         shortcuts.put(k, l);
         return l;
@@ -402,12 +390,13 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private boolean launchShortcut(ShortcutInfo s) {
         try {
-            launcherApps.startShortcut(s, null, ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle());
+            launcherApps.startShortcut(s, null, noAnim());
             return true;
         } catch (Throwable ignored) { return false; }
     }
 
     private boolean launchSwipe(String[] a) {
+        if (apps == null) return false;
         for (Object[] e : apps) {
             if (!e[0].equals(a[0])) continue;
             if (a[2] != null) {
@@ -428,12 +417,12 @@ public final class MainActivity extends Activity implements View.OnClickListener
             main.removeCallbacks(rRootLong); main.postDelayed(rRootLong, 420L);
         } else if (act == MotionEvent.ACTION_MOVE && !rootSwipeFired) {
             float dx = ev.getRawX() - rootDownX, dy = ev.getRawY() - rootDownY;
-            float ax = Math.abs(dx), ay = Math.abs(dy);
-            if (ax > slopPx || ay > slopPx) main.removeCallbacks(rRootLong);
-            if (ay > swipePx && ay >= ax) {
+            float ax = Math.abs(dx), ay = Math.abs(dy), sp = px(42);
+            if (ax > px(16) || ay > px(16)) main.removeCallbacks(rRootLong);
+            if (ay > sp && ay >= ax) {
                 cancelCell(); rootSwipeFired = true; tick(); dismissUndo();
                 if (dy < 0f) openSettings(); else expandShade();
-            } else if (ax > swipePx && ax > ay) {
+            } else if (ax > sp && ax > ay) {
                 String[] a = dx < 0f ? swipeLeft : swipeRight;
                 if (a != null) { cancelCell(); rootSwipeFired = true; tick(); dismissUndo(); if (launchSwipe(a)) bumpCount(a[0]); }
             }
@@ -456,16 +445,35 @@ public final class MainActivity extends Activity implements View.OnClickListener
         super.onDestroy();
     }
 
-    private void refreshApps() { new Thread(new Task(4, null, null, 0)).start(); }
+    private void refreshApps() { new Thread(new Task(4, null, null)).start(); }
 
     private void bumpCount(String pkg) {
         String k = PREFIX_COUNT + pkg;
         prefs.edit().putInt(k, prefs.getInt(k, 0) + 1).apply();
-        for (Object[] e : apps) if (e[0].equals(pkg)) e[4] = (Integer) e[4] + 1;
-        sortApps(apps); renderGrid();
+        if (apps != null) {
+            for (Object[] e : apps) if (e[0].equals(pkg)) e[4] = (Integer) e[4] + 1;
+            sortApps(apps); renderGrid();
+        }
+    }
+
+    private boolean isDefaultHome() { return launcherApps.hasShortcutHostPermission(); }
+
+    @SuppressWarnings("deprecation")
+    private void requestDefaultHome() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29 && !isDefaultHome()) {
+                RoleManager rm = (RoleManager) getSystemService(ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 1);
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {}
+        openUri(Settings.ACTION_HOME_SETTINGS, null);
     }
 
     private void renderGrid() {
+        if (apps == null) return;
         List<Object[]> vis = new ArrayList<>();
         for (Object[] e : apps) if (!(Boolean) e[5]) vis.add(e);
         int aw = gridHost.getWidth() - gridHost.getPaddingLeft() - gridHost.getPaddingRight();
@@ -473,12 +481,10 @@ public final class MainActivity extends Activity implements View.OnClickListener
         gridHost.removeAllViews();
         if (aw <= 0 || ah <= 0) return;
         if (vis.isEmpty()) {
-            if (appsLoaded) {
-                TextView empty = text("Swipe up for settings", 14f, C_SUBTLE, false);
-                empty.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-                empty.setId(8); empty.setOnClickListener(this);
-                gridHost.addView(empty);
-            }
+            TextView empty = text("Swipe up for settings", 14f, C_SUBTLE, false);
+            empty.setLayoutParams(new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            empty.setId(8); empty.setOnClickListener(this);
+            gridHost.addView(empty);
             return;
         }
 
@@ -534,10 +540,11 @@ public final class MainActivity extends Activity implements View.OnClickListener
         boolean used = (Integer) app[4] > 0;
         String lbl = (String) app[2];
         if (appStyle == STYLE_TEXT) {
-            FrameLayout f = new FrameLayout(this); f.setLayoutParams(lp); f.setPadding(px(6), 0, px(6), 0);
-            TextView tv = text(lbl, 13f, used ? C_WHITE : C_DIM, used); tv.setGravity(Gravity.END);
-            tv.setLayoutParams(new FrameLayout.LayoutParams(-1, -2, Gravity.END | Gravity.CENTER_VERTICAL));
-            f.addView(tv); cell = f;
+            TextView tv = text(lbl, 13f, used ? C_WHITE : C_DIM, used);
+            tv.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            tv.setPadding(px(6), 0, px(6), 0);
+            tv.setLayoutParams(lp);
+            cell = tv;
         } else {
             LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setLayoutParams(lp);
             l.addView(iconView((Bitmap) app[3], iconSize));
@@ -563,53 +570,65 @@ public final class MainActivity extends Activity implements View.OnClickListener
     private void openAppMenu(Object[] app) {
         closeOverlay(); activeMenuApp = app;
         List<Object[]> c = shortcuts.get(pKey((String) app[0], (UserHandle) app[6]));
-        renderAppMenu(app, c != null ? c : Collections.emptyList());
-        if (c == null) new Thread(new Task(7, app, null, 0)).start();
+        renderAppMenu(app, c);
+        if (c == null && isDefaultHome()) new Thread(new Task(7, app, null)).start();
     }
 
     private void renderAppMenu(Object[] app, List<Object[]> sc) {
         LinearLayout body = openSheet();
-        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0, null);
+        LinearLayout hdr = box(0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0);
         addIc(hdr, (Bitmap) app[3], 40, 12);
         TextView title = text((String) app[2], 17f, C_WHITE, true); title.setLayoutParams(lp(0, 1f, 0, 0, 0));
         int cnt = (Integer) app[4];
         hdr.addView(title); hdr.addView(text(cnt + (cnt == 1 ? " open" : " opens"), 12f, C_SUBTLE, false)); body.addView(hdr);
 
-        if (!sc.isEmpty()) {
+        if (sc != null && !sc.isEmpty()) {
             for (Object[] s : sc) { View r = row((String) s[1], C_WHITE, (Bitmap) s[2], 0x0DFFFFFF, 10); r.setTag(s); body.addView(r); }
             View div = new View(this); div.setBackgroundColor(0x14FFFFFF);
             LinearLayout.LayoutParams dlp = lp(-1, 0f, 0, 4, 12); dlp.height = Math.max(1, px(1));
             div.setLayoutParams(dlp); body.addView(div);
+        } else if (!isDefaultHome()) {
+            body.addView(row("Set default home for quick actions →", C_DIM, null, 0x0DFFFFFF, 9));
         }
-        LinearLayout pair = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 8), 0, null);
-        pair.addView(chip("App info", 14f, C_DIM, 0x0DFFFFFF, 0, 14, 14, lp(0, 1f, 0, 0, 0), 11, null));
-        pair.addView(chip("Hide app", 14f, C_WHITE, 0x0DFFFFFF, 0, 14, 14, lp(0, 1f, 8, 0, 0), 12, null));
+        LinearLayout pair = box(0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 8), 0);
+        pair.addView(chip("App info", C_DIM, 0x0DFFFFFF, 0, 14, lp(0, 1f, 0, 0, 0), 11));
+        pair.addView(chip("Hide app", C_WHITE, 0x0DFFFFFF, 0, 14, lp(0, 1f, 8, 0, 0), 12));
         body.addView(pair);
-        body.addView(chip("Uninstall", 14f, C_RED, 0x1AF87171, 0, 14, 14, lp(-1, 0f, 0, 0, 0), 13, null));
+        body.addView(chip("Uninstall", C_RED, 0x1AF87171, 0, 14, lp(-1, 0f, 0, 0, 0), 13));
     }
 
     private void openSettings() { closeOverlay(); renderSettings(); }
 
     private void renderSettings() {
         LinearLayout body = openSheet();
-        LinearLayout hdr = box(0, Gravity.CENTER_VERTICAL, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0, null);
+        LinearLayout hdr = box(0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0);
         TextView t = text("Settings", 17f, C_WHITE, true); t.setLayoutParams(lp(0, 1f, 0, 0, 0)); hdr.addView(t);
-        hdr.addView(chip("Done", 14f, C_WHITE, 0x1AFFFFFF, 0, 16, 10, null, 2, null)); body.addView(hdr);
+        hdr.addView(chip("Done", C_WHITE, 0x1AFFFFFF, 0, 10, null, 2)); body.addView(hdr);
+
+        boolean def = isDefaultHome();
+        LinearLayout defRow = box(0, def ? 0x0DFFFFFF : C_WHITE, 0, 14, 13, lp(-1, 0f, 0, 0, 16), 9);
+        TextView dLbl = text(def ? "Default Home" : "Set as Default Home", 13.5f, def ? C_WHITE : C_BLACK, true);
+        dLbl.setLayoutParams(lp(0, 1f, 0, 0, 0));
+        defRow.addView(dLbl);
+        defRow.addView(text(def ? "Active" : "→", 12f, def ? C_GREEN : C_BLACK, true));
+        body.addView(defRow);
 
         body.addView(secLabel("Display Style"));
-        LinearLayout styles = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 18), 0, null);
+        LinearLayout styles = box(0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 16), 0);
         String[] sNames = {"Icons + Text", "Icons", "Text"};
         for (int i = 0; i < 3; i++) {
             boolean sel = appStyle == i;
-            styles.addView(chip(sNames[i], 13f, sel ? C_BLACK : C_WHITE, sel ? C_WHITE : 0x14FFFFFF, sel ? C_WHITE : 0x1FFFFFFF, 0, 13, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 3, i));
+            TextView c = chip(sNames[i], sel ? C_BLACK : C_WHITE, sel ? C_WHITE : 0x14FFFFFF, sel ? C_WHITE : 0x1FFFFFFF, 13, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 3);
+            c.setTag(i); styles.addView(c);
         }
         body.addView(styles);
 
         body.addView(secLabel("Swipe Shortcuts"));
-        LinearLayout sw = box(0, 0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 10), 0, null);
+        LinearLayout sw = box(0, 0, 0, 0, 0, lp(-1, 0f, 0, 0, 10), 0);
         for (int i = 0; i < 2; i++) {
             String[] cur = i == 0 ? swipeLeft : swipeRight; boolean act = pickingDir == i;
-            LinearLayout b = box(1, 0, act ? 0x26FFFFFF : 0x0DFFFFFF, act ? C_WHITE : 0x14FFFFFF, 12, 12, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 4, i);
+            LinearLayout b = box(1, act ? 0x26FFFFFF : 0x0DFFFFFF, act ? C_WHITE : 0x14FFFFFF, 12, 12, lp(0, 1f, i > 0 ? 8 : 0, 0, 0), 4);
+            b.setTag(i);
             b.addView(text(i == 0 ? "← Swipe Left" : "Swipe Right →", 11f, C_SUBTLE, false));
             b.addView(text(cur != null ? cur[1] : "None", 13f, C_WHITE, true));
             sw.addView(b);
@@ -618,8 +637,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
         if (pickingDir >= 0) body.addView(buildSwipePicker());
 
         List<Object[]> hidden = new ArrayList<>();
-        for (Object[] e : apps) if ((Boolean) e[5]) hidden.add(e);
-        LinearLayout hRow = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 0, 14, 14, lp(-1, 0f, 0, 10, 10), 5, null);
+        if (apps != null) for (Object[] e : apps) if ((Boolean) e[5]) hidden.add(e);
+        LinearLayout hRow = box(0, 0x0DFFFFFF, 0, 14, 14, lp(-1, 0f, 0, 10, 10), 5);
         TextView hLbl = text("Hidden Apps (" + hidden.size() + ")", 13f, C_WHITE, true); hLbl.setLayoutParams(lp(0, 1f, 0, 0, 0));
         hRow.addView(hLbl); hRow.addView(text(showHidden ? "▲" : "▼", 12f, C_DIM, false));
         body.addView(hRow);
@@ -628,9 +647,10 @@ public final class MainActivity extends Activity implements View.OnClickListener
             if (hidden.isEmpty()) {
                 TextView em = text("No hidden apps", 13f, C_SUBTLE, false); em.setGravity(Gravity.CENTER); em.setPadding(0, px(10), 0, px(14)); body.addView(em);
             } else {
-                LinearLayout list = box(1, 0, 0, 0, 0, 0, null, 0, null);
+                LinearLayout list = box(1, 0, 0, 0, 0, null, 0);
                 for (Object[] e : hidden) {
-                    LinearLayout r = box(0, Gravity.CENTER_VERTICAL, 0x0DFFFFFF, 0, 14, 10, lp(-1, 0f, 0, 0, 8), 6, e[0]);
+                    LinearLayout r = box(0, 0x0DFFFFFF, 0, 14, 10, lp(-1, 0f, 0, 0, 8), 6);
+                    r.setTag(e[0]);
                     addIc(r, (Bitmap) e[3], 30, 12);
                     TextView l = text((String) e[2], 15f, C_WHITE, false); l.setLayoutParams(lp(0, 1f, 0, 0, 0)); r.addView(l);
                     TextView sh = text("Show", 13f, C_GREEN, true); sh.setBackground(bg(0x1A4ADE80, 8f * dp, 0)); sh.setPadding(px(12), px(6), px(12), px(6));
@@ -648,7 +668,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
     }
 
     private View buildSwipePicker() {
-        LinearLayout list = box(1, 0, 0, 0, 6, 6, null, 0, null);
+        LinearLayout list = box(1, 0, 0, 6, 6, null, 0);
         if (pickingApp != null) {
             list.addView(row("← Back to apps", C_SUBTLE, null, 0, 20));
             if (loadingShortcuts) list.addView(row("Loading shortcuts...", C_DIM, null, 0, 0));
@@ -658,7 +678,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
             }
         } else {
             list.addView(row("None (disabled)", C_DIM, null, 0, 23));
-            for (Object[] e : apps) { View r = row((String) e[2], C_WHITE, (Bitmap) e[3], 0, 24); r.setTag(e); list.addView(r); }
+            if (apps != null) for (Object[] e : apps) { View r = row((String) e[2], C_WHITE, (Bitmap) e[3], 0, 24); r.setTag(e); list.addView(r); }
         }
         ScrollView sv = maxScroll(list); sv.setBackground(bg(0x0AFFFFFF, 12f * dp, 0));
         return sv;
@@ -676,6 +696,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
             case 6: setHidden((String) v.getTag(), false); renderSettings(); break;
             case 7: openUri(Intent.ACTION_VIEW, "https://github.com/cutbypham/tiny-home/releases/latest"); break;
             case 8: tick(); openSettings(); break;
+            case 9: requestDefaultHome(); break;
             case 10: if (activeMenuApp != null) { Object[] s = (Object[]) v.getTag(); String p = (String) activeMenuApp[0]; closeOverlay(); if (launchShortcut((ShortcutInfo) s[0])) bumpCount(p); } break;
             case 11: if (activeMenuApp != null) openUri(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:" + activeMenuApp[0]); break;
             case 12: if (activeMenuApp != null) { Object[] a = activeMenuApp; closeOverlay(); setHidden((String) a[0], true); showUndo(a); } break;
@@ -687,13 +708,14 @@ public final class MainActivity extends Activity implements View.OnClickListener
             case 24: {
                 Object[] e = (Object[]) v.getTag();
                 int dir = pickingDir;
+                if (!isDefaultHome()) { applySwipe(dir, new String[]{(String) e[0], (String) e[2], null}); break; }
                 List<Object[]> c = shortcuts.get(pKey((String) e[0], (UserHandle) e[6]));
                 if (c != null) {
                     if (!c.isEmpty()) { pickedShortcuts = c; pickingApp = e; renderSettings(); }
                     else applySwipe(dir, new String[]{(String) e[0], (String) e[2], null});
                 } else {
                     pickingApp = e; pickedShortcuts = null; loadingShortcuts = true; renderSettings();
-                    new Thread(new Task(9, e, null, dir)).start();
+                    new Thread(new Task(9, e, null)).start();
                 }
                 break;
             }
@@ -709,19 +731,19 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private void closeOverlay() {
         if (overlay != null) { root.removeView(overlay); overlay = null; }
-        sheetScroll = null; activeMenuApp = null; resetPick(-1);
+        sheetBody = null; sheetScroll = null; activeMenuApp = null; resetPick(-1);
     }
 
     @SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouch(View v, MotionEvent ev) {
         int a = ev.getActionMasked();
         if (a == MotionEvent.ACTION_DOWN) {
-            main.removeCallbacks(rRootLong); activeCell = v; cellDownX = ev.getRawX(); cellDownY = ev.getRawY();
+            main.removeCallbacks(rRootLong); activeCell = v;
             cellLongFired = false; cellMoved = false; v.setScaleX(0.92f); v.setScaleY(0.92f);
             main.postDelayed(rCellLong, 200L); return true;
         } else if (a == MotionEvent.ACTION_MOVE) {
-            float dx = ev.getRawX() - cellDownX, dy = ev.getRawY() - cellDownY;
-            if (!cellMoved && !cellLongFired && (dx * dx + dy * dy > slopPx * slopPx)) {
+            float dx = ev.getRawX() - rootDownX, dy = ev.getRawY() - rootDownY, sl = px(16);
+            if (!cellMoved && !cellLongFired && (dx * dx + dy * dy > sl * sl)) {
                 cellMoved = true; cancelCell();
             }
             return true;
@@ -744,7 +766,7 @@ public final class MainActivity extends Activity implements View.OnClickListener
         scrim.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         scrim.setId(2); scrim.setOnClickListener(this);
 
-        LinearLayout body = new LinearLayout(this); body.setTag("body"); body.setOrientation(LinearLayout.VERTICAL); body.setClickable(true);
+        LinearLayout body = new LinearLayout(this); body.setOrientation(LinearLayout.VERTICAL); body.setClickable(true);
         GradientDrawable d = new GradientDrawable(); d.setColor(C_SURFACE); float r = 24f * dp;
         d.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0}); d.setStroke(Math.max(1, px(1)), 0x1AFFFFFF); body.setBackground(d);
         body.setPadding(px(20), px(12), px(20), insetBottom + px(24));
@@ -755,13 +777,13 @@ public final class MainActivity extends Activity implements View.OnClickListener
         handle.setLayoutParams(hlp); body.addView(handle);
 
         scrim.addView(body);
-        root.addView(scrim); overlay = scrim;
+        root.addView(scrim); overlay = scrim; sheetBody = body;
         return body;
     }
 
     private void openUri(String action, String uri) {
         closeOverlay();
-        try { startActivity(new Intent(action, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        try { startActivity(new Intent(action, uri != null ? Uri.parse(uri) : null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (Throwable ignored) {}
     }
 
@@ -780,32 +802,31 @@ public final class MainActivity extends Activity implements View.OnClickListener
         return l;
     }
 
-    private LinearLayout box(int orient, int grav, int bgc, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
+    private LinearLayout box(int orient, int bgc, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id) {
         LinearLayout l = new LinearLayout(this);
         if (orient != 0) l.setOrientation(orient);
-        if (grav != 0) l.setGravity(grav);
+        else l.setGravity(Gravity.CENTER_VERTICAL);
         if (id != 0) l.setBackground(ripple(bgc, st));
         else if (bgc != 0) l.setBackground(bg(bgc, 12f * dp, st));
         if (ph != 0 || pv != 0) l.setPadding(px(ph), px(pv), px(ph), px(pv));
         if (lp != null) l.setLayoutParams(lp);
         if (id != 0) { l.setId(id); l.setOnClickListener(this); }
-        if (tag != null) l.setTag(tag);
         return l;
     }
 
-    private TextView chip(String s, float sp, int c, int bgc, int st, int ph, int pv, LinearLayout.LayoutParams lp, int id, Object tag) {
-        TextView t = text(s, sp, c, true);
+    private TextView chip(String s, int c, int bgc, int st, int pv, LinearLayout.LayoutParams lp, int id) {
+        TextView t = text(s, 13.5f, c, true);
         t.setGravity(Gravity.CENTER);
         t.setBackground(ripple(bgc, st));
-        t.setPadding(px(ph), px(pv), px(ph), px(pv));
+        t.setPadding(px(pv == 10 ? 16 : 12), px(pv), px(pv == 10 ? 16 : 12), px(pv));
         if (lp != null) t.setLayoutParams(lp);
-        t.setId(id); t.setTag(tag); t.setOnClickListener(this);
+        t.setId(id); t.setOnClickListener(this);
         return t;
     }
 
     private LinearLayout row(String lbl, int c, Bitmap ic, int bgc, int id) {
         boolean card = bgc != 0;
-        LinearLayout r = box(0, Gravity.CENTER_VERTICAL, bgc, 0, card ? 16 : 12, card ? 14 : 12, lp(-1, 0f, 0, 0, card ? 8 : 0), id, null);
+        LinearLayout r = box(0, bgc, 0, card ? 16 : 12, card ? 14 : 12, lp(-1, 0f, 0, 0, card ? 8 : 0), id);
         addIc(r, ic, 22, card ? 12 : 10);
         r.addView(text(lbl, card ? 15f : 14f, c, card));
         return r;
@@ -832,7 +853,8 @@ public final class MainActivity extends Activity implements View.OnClickListener
 
     private ImageView iconView(Bitmap b, int sz) {
         ImageView iv = new ImageView(this); iv.setImageBitmap(b);
-        iv.setClipToOutline(true); iv.setOutlineProvider(round);
+        iv.setBackground(bg(0x01000000, sz * 0.27f, 0));
+        iv.setClipToOutline(true);
         iv.setLayoutParams(new LinearLayout.LayoutParams(sz, sz)); return iv;
     }
 

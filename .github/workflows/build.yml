@@ -79,7 +79,7 @@ jobs:
           ANDROID_JAR="$SDK/platforms/android-35/android.jar"
           [ -f "$ANDROID_JAR" ] || ANDROID_JAR=$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -n1)
 
-          command -v 7z >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full)
+          command -v 7z >/dev/null 2>&1 && command -v advzip >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full advancecomp)
 
           OUT="build-tiny"
           rm -rf "$OUT"
@@ -107,6 +107,7 @@ jobs:
           rm -rf "$OUT/stage/META-INF" "$OUT/stage/resources.arsc"
 
           (cd "$OUT/stage" && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 -mtc=off "../repacked.apk" AndroidManifest.xml classes.dex >/dev/null)
+          advzip -z -4 "$OUT/repacked.apk" >/dev/null
           "$BT_DIR/zipalign" -f 4 "$OUT/repacked.apk" "$OUT/aligned.apk"
 
           KS="$OUT/tinyhome-ec.keystore"
