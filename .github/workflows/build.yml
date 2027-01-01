@@ -1,11 +1,15 @@
-name: Build Android APK
+name: Build & Release Android APK
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,6 +29,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
+
+      - name: Read app version
+        id: ver
+        run: |
+          VERSION_CODE=$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | grep -oE '[0-9]+' | head -n1)
+          VERSION_NAME=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | sed -E 's/.*"([^"]+)"/\1/' | head -n1)
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION_NAME (code $VERSION_CODE)"
 
       - name: Prepare debug keystore
         run: |
@@ -47,8 +61,107 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
+      - name: Build Tiny Release APK
+        env:
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+          TINYHOME_KEYSTORE_BASE64: ${{ secrets.TINYHOME_KEYSTORE_BASE64 }}
+          TINYHOME_KEYSTORE_PASS: ${{ secrets.TINYHOME_KEYSTORE_PASS }}
+          TINYHOME_KEY_ALIAS: ${{ secrets.TINYHOME_KEY_ALIAS }}
+          TINYHOME_KEY_PASS: ${{ secrets.TINYHOME_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          gradle :app:minifyReleaseWithR8 --no-daemon -Dcom.android.tools.r8.disableApiModeling=1 --stacktrace
+
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          BT_DIR="$SDK/build-tools/35.0.0"
+          [ -d "$BT_DIR" ] || BT_DIR=$(ls -d "$SDK"/build-tools/* | sort -V | tail -n1)
+          ANDROID_JAR="$SDK/platforms/android-35/android.jar"
+          [ -f "$ANDROID_JAR" ] || ANDROID_JAR=$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -n1)
+
+          command -v 7z >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full)
+
+          OUT="build-tiny"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/stage"
+
+          sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.cutbypham.tinyhome">|' \
+            app/src/main/AndroidManifest.xml > "$OUT/AndroidManifest.xml"
+
+          "$BT_DIR/aapt2" link \
+            -I "$ANDROID_JAR" \
+            --manifest "$OUT/AndroidManifest.xml" \
+            --min-sdk-version 26 \
+            --target-sdk-version 35 \
+            --version-code "$VERSION_CODE" \
+            --version-name "$VERSION_NAME" \
+            --no-version-vectors \
+            --no-compile-sdk-metadata \
+            --no-xml-namespaces \
+            -o "$OUT/unsigned-opt.apk"
+
+          7z x -y "$OUT/unsigned-opt.apk" "-o$OUT/stage" >/dev/null
+          javac -encoding UTF-8 -d "$OUT" TinyAxmlOpt.java TinyV2Sign.java
+          java -cp "$OUT" TinyAxmlOpt "$OUT/stage/AndroidManifest.xml" "$OUT/stage/AndroidManifest.xml"
+          cp app/build/intermediates/dex/release/minifyReleaseWithR8/classes.dex "$OUT/stage/classes.dex"
+          rm -rf "$OUT/stage/META-INF" "$OUT/stage/resources.arsc"
+
+          (cd "$OUT/stage" && 7z a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=15 -mtc=off "../repacked.apk" AndroidManifest.xml classes.dex >/dev/null)
+          "$BT_DIR/zipalign" -f 4 "$OUT/repacked.apk" "$OUT/aligned.apk"
+
+          KS="$OUT/tinyhome-ec.keystore"
+          KS_PASS="${TINYHOME_KEYSTORE_PASS:-android}"
+          KS_ALIAS="${TINYHOME_KEY_ALIAS:-k}"
+          KEY_PASS="${TINYHOME_KEY_PASS:-$KS_PASS}"
+          if [ -n "$TINYHOME_KEYSTORE_BASE64" ]; then
+            printf '%s' "$TINYHOME_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KS"
+          else
+            keytool -genkeypair -noprompt \
+              -keystore "$KS" \
+              -storetype PKCS12 \
+              -storepass "$KS_PASS" \
+              -alias "$KS_ALIAS" \
+              -keypass "$KEY_PASS" \
+              -keyalg EC \
+              -groupname secp256r1 \
+              -validity 10000 \
+              -dname "CN=tiny-home"
+          fi
+
+          FINAL_APK="$OUT/tiny-home-v${VERSION_NAME}-tiny.apk"
+          java -cp "$OUT" TinyV2Sign "$OUT/aligned.apk" "$FINAL_APK" "$KS" "$KS_PASS" "$KS_ALIAS" "$KEY_PASS"
+          java -jar "$BT_DIR/lib/apksigner.jar" verify "$FINAL_APK"
+          APK_BYTES=$(stat -c%s "$FINAL_APK")
+          echo "APK_PATH=$FINAL_APK" >> "$GITHUB_ENV"
+          echo "APK_BYTES=$APK_BYTES" >> "$GITHUB_ENV"
+          echo "Built $FINAL_APK ($APK_BYTES bytes)"
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
           name: tiny-home-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Tiny Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tiny-home-v${{ steps.ver.outputs.name }}-tiny-apk
+          path: ${{ env.APK_PATH }}
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+        run: |
+          set -euo pipefail
+          NOTES="tiny-home ${TAG} — ${APK_BYTES} bytes signed tiny APK."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+          else
+            gh release create "$TAG" "$APK_PATH" \
+              --title "tiny-home ${TAG}" \
+              --notes "$NOTES" \
+              --generate-notes
+          fi
